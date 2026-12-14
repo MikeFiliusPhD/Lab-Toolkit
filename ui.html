@@ -108,6 +108,10 @@
             min-height:200px;display:flex;align-items:center;justify-content:center}
 
 
+  #updstate{margin-left:10px;white-space:nowrap}
+  #updstate.ok{color:#067647}
+  #updstate.new{color:var(--blue);cursor:pointer;text-decoration:underline}
+  #updstate.off{color:var(--muted)}
   /* ---- Update banner -------------------------------------------------------- */
   #updbar{background:var(--blue-soft);border-bottom:1px solid #C9DBF2;padding:8px 18px;font-size:13.5px}
   #updbar[hidden]{display:none}
@@ -422,6 +426,7 @@
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M1 15c2.5 0 2.6-9 5.2-9S8.6 15 11 15c1.9 0 2.1-5 3.3-5s1.5 5 4.7 5" stroke="#1D6FD0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <h1 id="apptitle">Lab Toolkit</h1>
   <span class="sub" id="tools"></span>
+  <span id="updstate" class="small"></span>
   <span class="grow"></span>
   <span class="small" id="status"></span>
   <span id="progwrap" hidden><span id="progbar"></span></span>
@@ -1765,7 +1770,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.35 (2026-12-14)";
+const UI_VERSION = "1.36 (2026-12-14)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -1845,11 +1850,22 @@ function fail(e, what){
 // ---------- update ----------
 // On every page load: ask the server whether GitHub has a newer version (it caches the answer).
 // Offline or GitHub unreachable: nothing is shown and everything works as before.
+function updState(cls, text, title){
+  const s = $("#updstate"); s.className = "small " + cls; s.textContent = text; s.title = title || "";
+}
 async function checkUpdate(){
   let u;
-  try{ const r = await fetch("/api/update_check" + q()); if(!r.ok) return; u = await r.json(); }catch(e){ return; }
-  if(!u.ok || !u.newer) return;
-  try{ if(localStorage.getItem("upd_later") === u.latest) return; }catch(e){}
+  try{ const r = await fetch("/api/update_check" + q()); if(!r.ok) throw 0; u = await r.json(); }
+  catch(e){ updState("off", "· couldn't check for updates"); return; }
+  const when = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  if(!u.ok){ updState("off", "· couldn't check for updates", (u.error || "GitHub not reachable") + " — the tool works as usual offline"); return; }
+  if(!u.newer){ updState("ok", "✓ latest version", "Checked GitHub at " + when + ": " + u.latest + " is the newest"); return; }
+  updState("new", "· update available", "Lab Toolkit " + u.latest + " is on GitHub — click to show");
+  $("#updstate").onclick = () => { try{ localStorage.removeItem("upd_later"); }catch(e){} $("#updbar").hidden = false; };
+  try{ if(localStorage.getItem("upd_later") === u.latest){ fillUpdBar(u); return; } }catch(e){}
+  fillUpdBar(u); $("#updbar").hidden = false;
+}
+function fillUpdBar(u){
   const txt = $("#updtxt");
   txt.textContent = "";
   const b = document.createElement("strong"); b.textContent = "Lab Toolkit " + u.latest + " is available";
@@ -1860,7 +1876,6 @@ async function checkUpdate(){
   $("#updnotestxt").textContent = u.notes || "";
   $("#updnotes").hidden = !u.notes;
   $("#updlater").onclick = () => { try{ localStorage.setItem("upd_later", u.latest); }catch(e){} $("#updbar").hidden = true; };
-  $("#updbar").hidden = false;
 }
 $("#updgo").onclick = async () => {
   $("#updgo").disabled = $("#updlater").disabled = true;

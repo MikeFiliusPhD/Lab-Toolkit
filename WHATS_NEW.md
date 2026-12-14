@@ -1,3 +1,10 @@
+# v1.36 — "latest version" next to the version number
+
+- Next to the version at the top: **✓ latest version** when GitHub has nothing newer,
+  **update available** when it has (click it to show the update bar again after *Later*), or
+  **couldn't check for updates** when offline. Hover over it for when it was checked.
+- PAMPA (parked) is no longer described in README, TESTERS or MANUAL.
+
 # v1.35 — installation guide
 
 Only documentation changed; the tool itself works exactly as in 1.34.

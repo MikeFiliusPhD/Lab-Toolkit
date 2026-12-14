@@ -4,10 +4,12 @@
 they come from, and when not to trust them**. Read it once; come back to the warnings
 section when something looks odd.
 
-Three tools are on the start page: **Compound** (one sample, purity and identity) and
+Six tools are on the start page: **Compound** (one sample, purity and identity),
 **XIC** (extracted ion chromatograms for a list of compounds, in one run or across a
-series) and **Kinetics** (conversion over time, one or more conditions). **PAMPA** is
-parked while it is rebuilt on the XIC engine; it still works with `?all=1` in the address.
+series), **Kinetics** (conversion over time, one or more conditions), **BLI** (Octet
+binding kinetics and competition), **GPC** (WinGPC runs normalised to the internal standard)
+and **Structure** (3D structures with Mol*). XIC, GPC and Structure also have a **How this tab
+works** panel that lists what the tab does to your data, in order.
 
 ## Where the data comes from
 

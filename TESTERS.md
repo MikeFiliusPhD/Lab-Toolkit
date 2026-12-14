@@ -101,7 +101,7 @@ Worth knowing while testing:
 times and conditions, follow the reaction. **BLI** — drop the Octet experiment folder.
 **GPC** — drop the WinGPC exports with the calibration. **Structure** — a 3D viewer for PDB,
 AlphaFold, Boltz or BindCraft structures, with figure looks, binder–target contacts and PNG
-export. Each tab has a **How this tab works** panel at the top. PAMPA is still hidden.
+export. XIC, GPC and Structure have a **How this tab works** panel at the top.
 
 ---
 
