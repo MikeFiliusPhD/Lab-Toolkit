@@ -1,0 +1,117 @@
+# lcms_fig.py configuration ("wishlist")
+# Anything left out falls back to the defaults at the top of lcms_fig.py.
+# Run:  python lcms_fig.py config_example.toml
+
+[output]
+dir = "figures"                 # relative to this config file
+formats = ["pdf", "png"]        # pdf/svg for the paper (editable text), png for slides
+dpi = 600
+export_data = true              # also write CSVs of each panel + a JSON summary
+
+[style]
+page = "a4"                     # "a4" | "letter" | "none" (then width_mm/height_mm below are used)
+orientation = "portrait"
+margin_mm = 20
+panel_mm = 42                   # natural height of one panel on a page; shorter figures leave
+                                # the rest of the sheet blank instead of stretching
+width_mm = 85                   # only when page = "none". ACS single column ~85 mm, double ~178 mm
+height_mm = 125
+layout = "stacked"              # "stacked" = 3 rows; "grid" = TIC on top, m/z + deconv side by side
+font = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"]
+font_size = 7
+line_width = 0.6
+color = "#1a1a1a"
+accent = "#c0392b"              # charge-state labels and main mass
+window_color = "#3b6ea8"        # shaded region of the TIC that was summed
+normalize = true                # relative intensity (%) instead of counts
+panel_labels = ["A", "B", "C"]  # set to [] for none
+charge_label = "z"              # "z" -> "15+"   |   "z_mz" -> "15+" plus m/z value
+mass_decimals = 1
+show_result_box = true
+uv_label_peaks = true           # RT + area % on every integrated UV peak (false: main peak only)
+uv_show_integration = true      # shade the integrated UV peaks
+show_impurities = true          # extra row: MS under each UV impurity + likely explanation (lab journal)
+label_satellites = true         # mass labels on satellite peaks in panel C
+label_assignments = true        # (+Na), (−K/Q) ... : true for lab journal, false for papers
+show_method = true              # method / instrument line above the panels
+show_provenance = false         # add the settings used, so the figure can be reproduced later
+show_uv = true                  # draw the UV panel at all
+show_tic = true                 # draw the chromatogram (TIC/BPC) panel
+uv_overlay_others = false       # draw the other UV channels behind the purity one, for context.
+                                # Purity always comes from the one channel in uv_channel.
+show_uv_table = true            # table of UV peaks (RT / assignment / area %)
+area_min_pct = 5.0              # table species below this collapse into one "other" row
+area_show_match = true          # the "Likely" / assignment column in both tables
+method_text = ""                # anything extra for that line, e.g. the gradient
+show_deconv = true              # the deconvoluted-mass panel (peptide mode)
+show_area_table = true          # table of the deconvoluted species and their MS area %
+
+[processing]
+mode = "auto"                   # "auto" | "peptide" (deconvolution) | "small" (m/z with adduct labels)
+peak_basis = "auto"             # which trace locates the main peak:
+                                #   "auto" = the UV peak when the sample has UV, else the MS trace
+                                #   "uv"   = always the UV peak (the MS window follows it)
+                                #   "ms"   = always the MS trace, even when UV is present
+ms_range = "auto"               # [start, end] min to look for MS peaks in; "auto" = the whole run.
+                                # Set an end time to keep the column wash out of the peak list.
+valley_depth = 0.5              # two maxima count as one peak unless the valley between them
+                                # drops below this fraction of the smaller apex (shoulder merging)
+uv_channel = "254"              # UV wavelength used for purity (must be in the LabSolutions export)
+uv_range = "auto"               # [start, end] min to integrate; auto = 2 min (after void) to 1 min before end
+uv_threshold_on = "area"        # "area" = a peak counts once it is this share of the total peak
+                                #   area (recommended: the number you set is the number you see).
+                                # "height" = what LabSolutions does. On 8132 that is the difference
+                                #   between 95.4 % (area) and 98.8 % (height) purity.
+uv_min_area_pct = 0.5           # anything smaller than this counts as baseline
+adduct_min_rel = 0.05           # only label adducts at least this tall relative to the base peak.
+                                # Was effectively 0.005 before v1.9, which labelled 1 % sodium.
+uv_detect_floor = 0.001         # a peak must first rise this far above the noise to be a candidate
+impurity_min_pct = 0.5          # UV peaks >= this area % get their own MS spectrum.
+                                # Never drops below uv_min_area_pct; only changes how many
+                                # impurity panels are drawn, never the purity number.
+max_impurities = 3
+trace = "TIC"                   # or "BPC" (base-peak chromatogram, often cleaner)
+tic_min_prominence = 0.05       # ignore TIC peaks smaller than 5% of the largest
+peak_window = "fwhm"            # sum scans over the FWHM; or e.g. 0.3 = everything above 30% of apex
+process_peaks = "main"          # "all" -> one figure per detected TIC peak
+mass_window = 1000              # +/- Da around the calculated mass in panel C
+satellite_min_rel = 0.05        # label satellite masses >= 5% of the main peak
+
+# ---- samples ------------------------------------------------------------------------
+# file may be a glob ("data/*.mzML"); then names come from the mzML run id.
+# Per-sample overrides: rt_window = [1.80, 1.95], mz_range = [600, 1400],
+#                       [sample.processing] / [sample.style] tables.
+
+[[sample]]
+file = "QTOF_S1.mzML"
+name = "sample S1 (QTOF)"
+mass_avg = 10751.40
+mass_mono = 10744.54
+
+[[sample]]
+file = "Shimadzu_S1.mzML"
+name = "sample S1 (LCMS-2020)"
+mass_avg = 10751.40
+mass_mono = 10744.54
+
+# Small molecule with UV (LabSolutions .txt next to the mzML is found automatically,
+# or point to it with uv_file). mass_mono is optional; without it M is derived from the spectrum.
+[[sample]]
+file = "8132_009_Portion1_F8-14.mzML"
+uv_file = "8132_009_Portion1_F8-14.txt"
+name = "8132_009_F8-14"
+mass_mono = 526.2176            # C25H30N6O7, N6-aryl adenosine-5'-N-ethyluronamide
+# Optional: species you expect, so impurities are named instead of described by a mass difference
+# known = [ { name = "starting amine", mono = 312.1474 }, { name = "acid", mono = 232.0736 } ]
+
+# Known species for every sample (starting materials, reagents, common side products):
+# [[known]]
+# name = "HATU-derived TMU adduct"
+# mono = 99.0684
+
+# ---- extra mass differences to recognise (average masses, Da) ----------------------
+# Built-in list covers Na, K, ox., H2O, tBu, Trt, Pbf, Boc, Fmoc, Ac, TFA, Acm and
+# +/- every standard residue. Add project-specific ones here:
+[[deltas]]
+name = "+maleimide hydrolysis"
+delta = 18.02

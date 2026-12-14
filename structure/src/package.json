@@ -1,0 +1,10 @@
+{
+  "name": "lab-toolkit-structure",
+  "private": true,
+  "description": "Structure tab of Lab Toolkit (Mol* viewer + controls)",
+  "scripts": {
+    "build": "esbuild app_tk.js --bundle --format=iife --minify --outfile=../lab-structure.js --loader:.jpg=dataurl --loader:.png=dataurl --loader:.svg=dataurl --define:process.env.NODE_ENV='\"production\"' --define:__MOLSTAR_PLUGIN_VERSION__='\"5.13.1\"' --external:path --external:fs --external:crypto"
+  },
+  "dependencies": { "molstar": "5.13.1" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

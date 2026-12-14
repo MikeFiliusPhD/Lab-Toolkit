@@ -1,0 +1,16 @@
+# Never on GitHub: working files, backups, caches, data, personal settings.
+_sessions/
+_previous_version/
+*.updating
+__pycache__/
+*.pyc
+.DS_Store
+figures/
+config.toml
+# raw data and results, in case they get copied into the folder
+*.lcd
+*.wiff
+*.wiff.scan
+*.mzML
+*.frd
+*.zip
