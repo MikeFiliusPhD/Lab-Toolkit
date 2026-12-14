@@ -781,6 +781,12 @@ def render_session(s: Session, payload):
                 pass
         if wins:
             sample["rt_windows"] = wins
+            # which panels each window's row shows (the ✕ / + on the preview); one per window
+            wp = row.get("window_panels")
+            if isinstance(wp, list) and len(wp) == len(wins):
+                sample["window_panels"] = [{"spec": not (isinstance(p, dict) and p.get("spec") is False),
+                                            "mass": not (isinstance(p, dict) and p.get("mass") is False)}
+                                           for p in wp]
         w = str(row.get("rt_window", "")).strip()
         if w and not wins:
             try:

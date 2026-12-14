@@ -26,11 +26,21 @@ cases = [
     ("one peak only: no series",       spec([(500.0, 1, 100)]), None),
     ("two chance peaks: no 6+/5+ reading", spec([], [(1038.9, 100), (1246.4, 60)]), "not-6224"),
 ]
+# Busy noise: 60 random peaks between m/z 400 and 2000 (seeded). No series should be read from it
+# above 10 kDa: the old search stopped at 12+, the wider one must not invent a heavy protein.
+rng = np.random.default_rng(7)
+noise = [(float(m), float(h)) for m, h in zip(rng.uniform(400, 2000, 60), rng.uniform(5, 100, 60))]
+for seed in range(3):
+    rng = np.random.default_rng(seed)
+    nz = [(float(m), float(h)) for m, h in zip(rng.uniform(400, 2000, 60), rng.uniform(5, 100, 60))]
+    cases.append((f"random noise #{seed}: no heavy mass", spec([], nz), "noheavy"))
 bad = 0
 for name, (mz, it), want in cases:
     M, zs = main_reading(mz, it)
     if want is None:
         ok = M is None
+    elif want == "noheavy":
+        ok = M is None or M < 10000
     elif want == "not-6224":
         ok = M is None or abs(M - 6224) > 5
     else:

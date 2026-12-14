@@ -380,6 +380,23 @@
   /* Compound: manual peak selection */
   .mtool{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:#FBFCFD}
   .mtool.locked{background:#F3F8F1;border-color:#B7D7B0}
+  /* band controls on the peak picker, and ✕ / + on the report preview */
+  .bx{position:absolute;width:22px;height:22px;border-radius:50%;border:none;padding:0;font-size:14px;line-height:22px;
+    color:#fff;cursor:pointer;transform:translate(-50%,-50%);box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:3}
+  .bx:hover{filter:brightness(1.1)}
+  .bx:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+  .mwin{display:inline-flex;align-items:center;gap:5px;margin-right:12px}
+  .mwin .sw{width:10px;height:10px;border-radius:2px}
+  .mwin input{width:58px;font:12px ui-monospace,Menlo,monospace;padding:2px 4px;text-align:right}
+  .pvbox{position:relative;width:fit-content;max-width:100%;margin:0 auto}
+  .prevov{position:absolute;inset:0;pointer-events:none}
+  .prevov button{pointer-events:auto;position:absolute;transform:translate(-100%,0);border:none;cursor:pointer;
+    font-size:12px;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .prevov .px{width:22px;height:22px;border-radius:50%;background:#5F6670;color:#fff;padding:0;font-size:14px;opacity:.8}
+  .prevov .px:hover{opacity:1;background:#1B1E23}
+  .prevov .padd{border:1px dashed #8A9099;background:#fff;color:#3C424A;border-radius:12px;padding:4px 10px}
+  .prevov .padd:hover{border-color:var(--blue);color:var(--blue)}
+  #prevmore .pvbox{margin-top:14px}
   .mlockbtn{border-color:#2E7D32;color:#2E7D32}
   #m_traces .seg{white-space:nowrap;padding:4px 10px}
   #m_svg .tr{fill:none;stroke:#222;stroke-width:1.2;vector-effect:non-scaling-stroke}
@@ -530,7 +547,6 @@
       <div class="mtool" id="mtool">
         <div class="row" style="flex-wrap:wrap;gap:6px">
           <button id="m_pick" class="small" type="button">Select peak by hand</button>
-          <button id="m_add" class="small" type="button" hidden>Add another peak</button>
           <span class="small" id="m_state"></span>
           <span class="grow"></span>
           <button id="m_unlock" class="small" type="button" hidden>Unlock</button>
@@ -544,7 +560,9 @@
             <span class="small" id="m_hint">Drag across the peak you want.</span>
             <button id="m_full" class="small" type="button" title="Show the whole run">Whole run</button>
           </div>
-          <svg id="m_svg" viewBox="0 0 1000 230" preserveAspectRatio="none" style="width:100%;height:230px;display:block;cursor:crosshair;user-select:none"></svg>
+          <div id="m_plot" style="position:relative">
+            <svg id="m_svg" viewBox="0 0 1000 250" preserveAspectRatio="none" style="width:100%;height:250px;display:block;cursor:crosshair;user-select:none;touch-action:none"></svg>
+          </div>
           <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">
             <span id="m_wins" class="small"></span>
             <span class="grow"></span>
@@ -552,12 +570,15 @@
             <button id="m_auto" class="small" type="button">Back to automatic</button>
             <button id="m_apply" class="primary small" type="button">Redo this sample</button>
           </div>
-          <div class="small" style="margin-top:4px">Scroll to zoom, drag to select. A selection on the UV is moved
-            by the UV→MS delay before the spectrum is taken. The first peak is the main one; every
-            further peak gets its own row in the same figure.</div>
+          <div class="small" style="margin-top:4px"><b>Drag</b> across a peak to add a window ·
+            <b>drag an edge</b> to widen or narrow it · <b>drag the band</b> to move it · <b>×</b> above a
+            band removes it · scroll to zoom. A selection on the UV is moved by the UV→MS delay before the
+            spectrum is taken. Window 1 is the main peak; each further window gets its own lettered row
+            in the same report.</div>
         </div>
       </div>
-      <div class="prevwrap"><img id="preview" alt="figure preview"></div>
+      <div class="prevwrap"><div class="pvbox"><img id="preview" alt="figure preview"><div class="prevov" id="prevov"></div></div>
+        <div id="prevmore"></div></div>
       <div class="files" id="files" style="margin-top:8px"></div>
     </div>
 
@@ -1775,7 +1796,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.37 (2026-12-14)";
+const UI_VERSION = "1.38 (2026-12-14)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2417,15 +2438,15 @@ $("#render").onclick = async () => {
   startProgress();
   try{
     // Locked samples are not redone: they keep their figure and numbers exactly.
-    const send = SAMPLES.map(x => x.locked ? {...x, include:false} : {...x, rt_windows:x.windows||null});
+    const send = SAMPLES.map(x => x.locked ? {...x, include:false} : sendOf(x));
     const res = await api("render", {samples:send, options:options()});
     log(res.log);
     const lockedFiles = new Set(SAMPLES.filter(x => x.locked).map(x => x.file));
     RESULTS = RESULTS.filter(r => lockedFiles.has(r.session_file || r.file)).concat(res.results || []);
     if(res.errors && res.errors.length){
-      status(`${RESULTS.length} done, ${res.errors.length} failed — see log`);
+      status(`${HEADS().length} done, ${res.errors.length} failed — see log`);
       log((res.log||[]).concat(res.errors.map(e=>`! ${e.file}: ${e.error}`)));
-    } else status(`${RESULTS.length} figure(s) made`);
+    } else status(`${HEADS().length} report(s) made`);
     $("#download").disabled = !RESULTS.length;
     ERRORS = res.errors || [];
     PREV = 0;
@@ -2435,6 +2456,12 @@ $("#render").onclick = async () => {
   finally{ stopProgress(); }
 };
 
+// one sample as the server wants it: its hand-picked windows, and which panels each window's row shows
+function sendOf(s){
+  const w = s.windows && s.windows.length ? s.windows : null;
+  return {...s, rt_windows:w,
+          window_panels: w && s.panels && s.panels.length === w.length ? s.panels : null};
+}
 const pngOf = r => (r.figures||[]).map(p=>p.split(/[\\/]/).pop()).find(n=>n.endsWith(".png"));
 
 // ---------- batch results table ----------
@@ -2466,7 +2493,10 @@ function deltaText(r){
 }
 
 function drawBatch(){
-  const rows = RESULTS.concat(ERRORS.map(e=>({name:e.file, file:e.file, error:e.error})));
+  // one row per sample; its further peaks (rows C, D … of its report) are listed inside that row
+  const heads = RESULTS.filter(r => !(r.peak > 1));
+  const more = r => RESULTS.filter(x => x.peak > 1 && (x.session_file || x.file) === (r.session_file || r.file));
+  const rows = heads.concat(ERRORS.map(e=>({name:e.file, file:e.file, error:e.error})));
   $("#batchcard").hidden = !rows.length;
   if(!rows.length) return;
   const key = {
@@ -2481,25 +2511,27 @@ function drawBatch(){
   const n2 = v => v==null ? "" : (+v).toFixed(2);
   $("#batchrows").innerHTML = sorted.map(r=>{
     const f = flagsFor(r), bad = f.some(x=>x.bad);
-    const i = RESULTS.indexOf(r);
+    const i = RESULTS.indexOf(r), mo = r.error ? [] : more(r);
+    const sub = fn => mo.map(x => `<div class="small" style="color:var(--muted)">${fn(x)}</div>`).join("");
+    const L = x => String.fromCharCode(65 + (x.peak || 1));       // A is the overview, B peak 1, C peak 2 …
     return `<tr data-prev="${i}"${bad?' style="background:#FFF7ED"':''}>
-      <td class="mono small">${esc(r.name||"")}</td>
-      <td class="mono">${n2(r.rt_apex_min)}</td>
+      <td class="mono small">${esc(r.name||"")}${mo.length ? `<div class="small" style="color:var(--muted)">${mo.length + 1} peaks: ${["B"].concat(mo.map(L)).join(", ")}</div>` : ""}</td>
+      <td class="mono">${n2(r.rt_apex_min)}${sub(x => `${L(x)} ${n2(x.rt_apex_min)}`)}</td>
       <td class="mono">${r.uv_purity_pct==null?"":"<strong>"+r.uv_purity_pct.toFixed(2)+"</strong>"}</td>
-      <td class="mono">${massOf(r)==null?"":(+massOf(r)).toFixed(2)}</td>
+      <td class="mono">${massOf(r)==null?"":(+massOf(r)).toFixed(2)}${sub(x => `${L(x)} ${massOf(x)==null ? "no series" : (+massOf(x)).toFixed(2)}`)}</td>
       <td class="mono">${deltaText(r)}</td>
       <td class="small">${f.map(x=>`<span style="color:${x.bad?"var(--orange)":"var(--muted)"}">${esc(x.t)}</span>`).join(", ")}</td>
     </tr>`;
   }).join("");
   const bad = rows.filter(r=>flagsFor(r).some(x=>x.bad)).length;
-  $("#batchnote").textContent = `${RESULTS.length} done`
+  $("#batchnote").textContent = `${heads.length} done`
     + (ERRORS.length?`, ${ERRORS.length} failed`:"")
     + (bad?` · ${bad} need a look`:"");
 
   // The alert, up where the figure is. The table is the detail; this is the part
   // nobody can afford to scroll past.
   const fl = $("#flagline");
-  const n = RESULTS.length;
+  const n = heads.length;
   fl.hidden = !rows.length;
   fl.className = (bad || ERRORS.length) ? "flagline warn" : "flagline ok";
   fl.innerHTML = (bad || ERRORS.length)
@@ -2532,12 +2564,20 @@ $("#batchcsv").onclick = () => {
   a.href = URL.createObjectURL(blob); a.download = "results.csv"; a.click();
 };
 
+// one report per sample: peak 2, 3 … of a sample are rows in that sample's report, not reports of their own
+const HEADS = () => RESULTS.map((r, i) => r.peak > 1 ? -1 : i).filter(i => i >= 0);
 function showPreview(){
   if(!RESULTS.length){ $("#previewcard").hidden = true; return; }
   PREV = Math.max(0, Math.min(PREV, RESULTS.length-1));
-  $("#prevcount").textContent = `${PREV+1} / ${RESULTS.length}`;
-  $("#prevback").disabled = PREV===0;
-  $("#prevnext").disabled = PREV===RESULTS.length-1;
+  if(RESULTS[PREV].peak > 1){            // land on the sample's own report
+    const f = RESULTS[PREV].session_file || RESULTS[PREV].file;
+    const j = RESULTS.findIndex(x => (x.session_file || x.file) === f && !(x.peak > 1));
+    if(j >= 0) PREV = j;
+  }
+  const hs = HEADS(), hi = hs.indexOf(PREV);
+  $("#prevcount").textContent = `${hi+1} / ${hs.length}`;
+  $("#prevback").disabled = hi<=0;
+  $("#prevnext").disabled = hi===hs.length-1;
   $("#strip").innerHTML = RESULTS.map((x,i)=>{
     const n = pngOf(x);
     // several peaks of one sample share one figure: one thumbnail for it
@@ -2553,6 +2593,7 @@ function showPreview(){
   if(!png){ $("#previewcard").hidden = true; return; }
   $("#previewcard").hidden = false;
   $("#preview").src = "/api/file"+q({name:png})+"&t="+Date.now();
+  prevOverlay(r);
   const bits = [];
   if(r.uv_purity_pct!=null) bits.push(`purity ${r.uv_purity_pct} % at ${r.uv_wavelength_nm} nm`);
   if(r.mass_found_deconv!=null) bits.push(`${r.mass_found_deconv} Da`);
@@ -2572,13 +2613,13 @@ $("#strip").addEventListener("click", e => {
   const b = e.target.closest("[data-prev]");
   if(b){ PREV = +b.dataset.prev; showPreview(); }
 });
-const step = d => { PREV += d; showPreview(); };
+const step = d => { const hs = HEADS(), i = hs.indexOf(PREV) + d; if(i >= 0 && i < hs.length){ PREV = hs[i]; showPreview(); } };
 $("#prevback").onclick = () => step(-1);
 $("#prevnext").onclick = () => step(1);
 document.addEventListener("keydown", e => {
   if($("#previewcard").hidden || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
-  if(e.key==="ArrowLeft" && PREV>0) step(-1);
-  if(e.key==="ArrowRight" && PREV<RESULTS.length-1) step(1);
+  if(e.key==="ArrowLeft") step(-1);
+  if(e.key==="ArrowRight") step(1);
 });
 
 $("#download").onclick = () => { location.href = "/api/zip"+q(); };
@@ -2587,7 +2628,8 @@ $("#download").onclick = () => { location.href = "/api/zip"+q(); };
 // The figure stays the one the tool always made; what changes is who decides which
 // stretch of the run goes into it. Per sample: windows (MS time, the first is the main
 // peak) and a lock. A locked sample is never redone by "Make figures".
-const MT = {traces:{}, trace:"TIC", x0:null, x1:null, mode:"replace", drag:null};
+const MT = {traces:{}, trace:"TIC", x0:null, x1:null, drag:null, wins:null, auto:true, file:null};
+const PCOL = ["#1D6FD0", "#C27A12", "#2E9E6B", "#7A5AA8", "#B0407A", "#5F5E5A"];   // = PEAK_COLOURS in lcms_fig.py
 const curResult = () => RESULTS[PREV];
 function curSample(){
   const r = curResult(); if(!r) return null;
@@ -2595,38 +2637,47 @@ function curSample(){
   return SAMPLES.find(s => s.file === f) || SAMPLES.find(s => (s.file||"").split("#")[0].endsWith(r.file)) || null;
 }
 const resultsOf = s => RESULTS.filter(r => (r.session_file || r.file) === s.file);
+const autoWins = s => resultsOf(s).filter(r => !(r.peak > 1)).map(r => r.rt_window_min).filter(Boolean).slice(0, 1);
 function mState(){
   const s = curSample(), box = $("#mtool");
   if(!s){ box.hidden = true; return; }
   box.hidden = false;
   box.classList.toggle("locked", !!s.locked);
-  $("#m_pick").hidden = !!s.locked; $("#m_lock").hidden = !!s.locked; $("#m_unlock").hidden = !s.locked;
-  $("#m_add").hidden = !!s.locked || $("#m_panel").hidden;
+  $("#m_pick").hidden = !!s.locked || !$("#m_panel").hidden; $("#m_lock").hidden = !!s.locked; $("#m_unlock").hidden = !s.locked;
   if(s.locked) $("#m_panel").hidden = true;
   const done = SAMPLES.filter(x => x.locked).length;
+  const dirty = !$("#m_panel").hidden && MT.file === s.file && !MT.auto && JSON.stringify(MT.wins) !== JSON.stringify(s.windows || null);
   $("#m_state").innerHTML = (s.locked ? "<b style='color:#2E7D32'>🔒 locked</b> — kept exactly as it is in the export"
-      : s.windows && s.windows.length ? `peak chosen by hand (${s.windows.length})` : "peak chosen automatically")
+      : dirty ? "<b style='color:var(--orange)'>not applied yet</b> — press Redo this sample"
+      : s.windows && s.windows.length ? `${s.windows.length} window${s.windows.length > 1 ? "s" : ""} chosen by hand` : "peak chosen automatically")
       + ` · ${done} of ${SAMPLES.filter(x=>!x.error).length} locked`;
 }
-async function mOpen(mode){
+async function mOpen(){
   const s = curSample(); if(!s || s.locked) return;
-  MT.mode = mode;
-  $("#m_panel").hidden = false; $("#m_add").hidden = false;
-  $("#m_hint").textContent = mode === "add" ? "Drag across the next peak (e.g. an impurity)." : "Drag across the peak you want.";
   if(!MT.traces[s.file]){
     try{ status("reading the traces…", true);
       MT.traces[s.file] = await api("compound_traces", {file:s.file}); status(""); }
     catch(e){ fail(e); return; }
   }
+  $("#m_panel").hidden = false;
   const tr = MT.traces[s.file];
   const names = ["TIC"].concat(Object.keys(tr.uv||{}).map(w => /^\d+$/.test(w) ? w + " nm" : w));
   if(!names.includes(MT.trace)) MT.trace = "TIC";
   $("#m_traces").innerHTML = names.map(n => `<button class="seg${n===MT.trace?" on":""}" data-tr="${esc(n)}" type="button">${esc(n)}</button>`).join("");
-  $("#m_traces").querySelectorAll("[data-tr]").forEach(b => b.onclick = () => { MT.trace = b.dataset.tr; mOpen(MT.mode); });
-  if(MT.x0 == null || MT.file !== s.file){ MT.file = s.file; MT.x0 = tr.tic[0][0]; MT.x1 = tr.tic[0][tr.tic[0].length-1];
-    if(s.x_range){ MT.x0 = s.x_range[0]; MT.x1 = s.x_range[1]; } }
+  $("#m_traces").querySelectorAll("[data-tr]").forEach(b => b.onclick = () => { MT.trace = b.dataset.tr; mOpen(); });
+  if(MT.x0 == null || MT.file !== s.file || MT.reseed){
+    if(MT.file !== s.file || MT.x0 == null){
+      MT.x0 = tr.tic[0][0]; MT.x1 = tr.tic[0][tr.tic[0].length-1];
+      if(s.x_range){ MT.x0 = s.x_range[0]; MT.x1 = s.x_range[1]; }
+    }
+    MT.file = s.file; MT.reseed = false;
+    // the working copy: what is in the figure now; the automatic window is editable window 1
+    MT.auto = !(s.windows && s.windows.length);
+    MT.wins = (MT.auto ? autoWins(s) : s.windows).map(w => w.slice());
+  }
   $("#m_xr").checked = !!s.x_range;
-  mDraw();
+  $("#m_hint").textContent = "Drag across a peak to add a window.";
+  mState(); mDraw();
 }
 function mSeries(){
   const tr = MT.traces[MT.file];
@@ -2638,63 +2689,115 @@ function mDelay(){                       // UV→MS delay in min, from the last 
   const r = resultsOf(curSample())[0];
   return r && r.uv_ms_delay_s != null && Math.abs(r.uv_ms_delay_s) < 30 ? r.uv_ms_delay_s/60 : 0.02;
 }
-const W = 1000, H = 230, PL = 46, PR = 8, PT = 10, PB = 26;
+const W = 1000, H = 250, PL = 46, PR = 8, PT = 30, PB = 26;
 const tx = t => PL + (t - MT.x0) / (MT.x1 - MT.x0) * (W - PL - PR);
 const xt = x => MT.x0 + (x - PL) / (W - PL - PR) * (MT.x1 - MT.x0);
+const mDly = () => MT.trace !== "TIC" ? mDelay() : 0;
+function mEdit(){                         // any change by hand: no longer the automatic choice
+  MT.auto = false;
+  const s = curSample();
+  if(s && s.panels && s.panels.length !== MT.wins.length) s.panels = null;
+  mState();
+}
 function mDraw(){
-  const s = curSample(); if(!s) return;
+  const s = curSample(); if(!s || !MT.wins) return;
   const [t, y] = mSeries();
   const vis = t.map((v,i) => v >= MT.x0 && v <= MT.x1 ? y[i] : null).filter(v => v != null);
   const lo = Math.min(0, ...vis), hi = Math.max(...vis) || 1;
   const ty = v => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
-  const uv = MT.trace !== "TIC", dly = uv ? mDelay() : 0;
-  let svg = "";
-  // what is in the figure now: automatic choice dashed grey, hand-picked solid
-  const wins = s.windows && s.windows.length ? s.windows : resultsOf(s).map(r => r.rt_window_min).filter(Boolean);
-  const auto = !(s.windows && s.windows.length);
-  wins.forEach((w, i) => {
-    const a = tx(w[0] - dly), b = tx(w[1] - dly);
-    const col = i === 0 ? "#1D6FD0" : "#C27A12";
-    svg += `<rect x="${Math.min(a,b)}" y="${PT}" width="${Math.max(2,Math.abs(b-a))}" height="${H-PT-PB}" fill="${col}" fill-opacity="${auto?0.08:0.18}" stroke="${col}" stroke-dasharray="${auto?"4 3":""}" stroke-width="1"/>`;
-    svg += `<text x="${(a+b)/2}" y="${PT+11}" text-anchor="middle" style="fill:${col};font-weight:600">${auto ? "auto" : (i === 0 ? "1 main" : (i+1))}</text>`;
+  const uv = MT.trace !== "TIC", dly = mDly();
+  let svg = "", btn = "";
+  MT.wins.forEach((w, i) => {
+    const a = tx(w[0] - dly), b = tx(w[1] - dly), col = PCOL[i % PCOL.length];
+    if(b < PL || a > W - PR) return;
+    const x0 = Math.max(PL, Math.min(a, b)), x1 = Math.min(W - PR, Math.max(a, b));
+    svg += `<rect data-band="${i}" x="${x0}" y="${PT}" width="${Math.max(2, x1 - x0)}" height="${H-PT-PB}" fill="${col}" fill-opacity="${MT.auto?0.10:0.18}" stroke="${col}" stroke-dasharray="${MT.auto?"4 3":""}" stroke-width="1" style="cursor:move"/>`;
+    for(const xe of [x0, x1]) svg += `<rect data-edge="${i}" x="${xe-4}" y="${PT}" width="8" height="${H-PT-PB}" fill="${col}" fill-opacity="0" style="cursor:ew-resize"/><line x1="${xe}" x2="${xe}" y1="${PT}" y2="${H-PB}" stroke="${col}" stroke-width="2.5" pointer-events="none"/>`;
+    const cx = (x0 + x1) / 2;
+    svg += `<text x="${cx - 13}" y="${PT - 10}" text-anchor="middle" style="fill:${col};font-weight:700;font-size:13px">${MT.auto ? "auto" : i + 1}</text>`;
+    btn += `<button class="bx" type="button" data-rm="${i}" title="remove window ${i+1}" aria-label="remove window ${i+1}"
+      style="left:${(cx + 13) / W * 100}%;top:${(PT - 14)}px;background:${col}">×</button>`;
   });
   let d = "";
   t.forEach((v, i) => { if(v < MT.x0 || v > MT.x1) return; d += (d ? "L" : "M") + tx(v).toFixed(1) + "," + ty(y[i]).toFixed(1); });
-  svg += `<path class="tr" d="${d}"/>`;
+  svg += `<path class="tr" d="${d}" pointer-events="none"/>`;
   svg += `<line class="ax" x1="${PL}" x2="${W-PR}" y1="${H-PB}" y2="${H-PB}"/>`;
   const span = MT.x1 - MT.x0, stepT = [0.05,0.1,0.2,0.5,1,2].find(v => span / v <= 10) || 2;
   for(let v = Math.ceil(MT.x0 / stepT) * stepT; v <= MT.x1; v += stepT)
     svg += `<line class="ax" x1="${tx(v)}" x2="${tx(v)}" y1="${H-PB}" y2="${H-PB+4}"/><text x="${tx(v)}" y="${H-8}" text-anchor="middle">${(+v.toFixed(2))}</text>`;
-  svg += `<text x="${PL+4}" y="${PT+11}">${esc(MT.trace)}${uv ? ` · UV→MS delay ${(dly*60).toFixed(1)} s` : ""}</text>`;
+  svg += `<text x="${PL+4}" y="${PT+12}" pointer-events="none">${esc(MT.trace)}${uv ? ` · UV→MS delay ${(dly*60).toFixed(1)} s` : ""}</text>`;
   svg += `<text x="${W-PR}" y="${H-8}" text-anchor="end">min</text>`;
-  if(MT.drag) svg += `<rect x="${Math.min(MT.drag.a, MT.drag.b)}" y="${PT}" width="${Math.abs(MT.drag.b-MT.drag.a)}" height="${H-PT-PB}" fill="#1D6FD0" fill-opacity="0.22"/>`;
+  if(MT.drag && MT.drag.kind === "new") svg += `<rect x="${Math.min(MT.drag.a, MT.drag.b)}" y="${PT}" width="${Math.abs(MT.drag.b-MT.drag.a)}" height="${H-PT-PB}" fill="${PCOL[MT.wins.length % PCOL.length]}" fill-opacity="0.22" pointer-events="none"/>`;
   $("#m_svg").innerHTML = svg;
-  $("#m_wins").innerHTML = auto ? "Automatic choice shown dashed — drag to replace it."
-    : s.windows.map((w, i) => `<span class="tag" style="margin-right:4px">${i===0?"main":"peak "+(i+1)} ${w[0].toFixed(2)}–${w[1].toFixed(2)} min
-        <button class="rm" data-wi="${i}" title="remove" type="button">×</button></span>`).join("");
-  $("#m_wins").querySelectorAll("[data-wi]").forEach(b => b.onclick = () => { s.windows.splice(+b.dataset.wi, 1); mDraw(); });
+  $("#m_plot").querySelectorAll(".bx").forEach(b => b.remove());
+  $("#m_plot").insertAdjacentHTML("beforeend", btn);
+  $("#m_plot").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => mRemove(+b.dataset.rm));
+  // the same windows as numbers, to type exact times
+  $("#m_wins").innerHTML = !MT.wins.length ? "No window — drag across a peak, or go Back to automatic."
+    : (MT.auto ? "<span style='color:var(--muted)'>automatic choice — edit it or drag to add · </span>" : "")
+    + MT.wins.map((w, i) => `<span class="mwin"><span class="sw" style="background:${PCOL[i % PCOL.length]}"></span><b>${i+1}</b>
+        <input type="number" step="0.01" data-wi="${i}" data-k="0" value="${w[0].toFixed(2)}" aria-label="window ${i+1} start (min)">–<input
+        type="number" step="0.01" data-wi="${i}" data-k="1" value="${w[1].toFixed(2)}" aria-label="window ${i+1} end (min)"> min</span>`).join("");
+  $("#m_wins").querySelectorAll("input[data-wi]").forEach(inp => inp.onchange = () => {
+    const w = MT.wins[+inp.dataset.wi], v = parseFloat(inp.value);
+    if(!isFinite(v)) return mDraw();
+    w[+inp.dataset.k] = +v.toFixed(3); w.sort((p, q) => p - q);
+    if(w[1] - w[0] < 0.005) w[1] = +(w[0] + 0.01).toFixed(3);
+    mEdit(); mDraw();
+  });
+}
+function mRemove(i){
+  const s = curSample();
+  MT.wins.splice(i, 1);
+  if(s && s.panels && s.panels.length === MT.wins.length + 1) s.panels.splice(i, 1);
+  mEdit(); mDraw();
 }
 function svgX(ev){ const r = $("#m_svg").getBoundingClientRect(); return (ev.clientX - r.left) / r.width * W; }
-$("#m_svg").addEventListener("mousedown", ev => { const x = svgX(ev); if(x < PL) return; MT.drag = {a:x, b:x}; ev.preventDefault(); });
-window.addEventListener("mousemove", ev => { if(!MT.drag) return; MT.drag.b = Math.max(PL, Math.min(W-PR, svgX(ev))); mDraw(); });
-window.addEventListener("mouseup", () => {
-  if(!MT.drag) return;
-  const s = curSample(); const {a, b} = MT.drag; MT.drag = null;
-  if(s && Math.abs(b - a) > 4){
-    const dly = MT.trace !== "TIC" ? mDelay() : 0;
-    const w = [xt(Math.min(a,b)) + dly, xt(Math.max(a,b)) + dly].map(v => +v.toFixed(3));
-    if(MT.mode === "add" && s.windows && s.windows.length) s.windows.push(w);
-    else if(MT.mode === "add"){             // adding to an automatic choice: keep that as the main peak
-      const autoW = resultsOf(s).map(r => r.rt_window_min).filter(Boolean)[0];
-      s.windows = autoW ? [autoW.slice(), w] : [w];
-    }
-    else s.windows = [w].concat((s.windows||[]).slice(1));
-    MT.mode = "add";
-    $("#m_hint").textContent = "Drag again to add another peak, or press Redo this sample.";
-    $("#m_state").textContent = "not applied yet — press Redo this sample";
+$("#m_svg").addEventListener("pointerdown", ev => {
+  if(ev.button !== 0 || !MT.wins) return;
+  const x = svgX(ev); if(x < PL) return;
+  const dly = mDly(), e = ev.target.dataset || {};
+  if(e.edge != null){                     // the edge nearest the pointer moves
+    const i = +e.edge, w = MT.wins[i];
+    const k = Math.abs(tx(w[0] - dly) - x) <= Math.abs(tx(w[1] - dly) - x) ? 0 : 1;
+    MT.drag = {kind:"edge", i, k};
+  } else if(e.band != null){
+    const i = +e.band; MT.drag = {kind:"move", i, t:xt(x), w:MT.wins[i].slice()};
+  } else MT.drag = {kind:"new", a:x, b:x};
+  $("#m_svg").setPointerCapture(ev.pointerId);
+  ev.preventDefault();
+});
+$("#m_svg").addEventListener("pointermove", ev => {
+  const D = MT.drag; if(!D) return;
+  const x = Math.max(PL, Math.min(W-PR, svgX(ev))), dly = mDly();
+  if(D.kind === "new") D.b = x;
+  else if(D.kind === "edge"){
+    const w = MT.wins[D.i]; w[D.k] = +(xt(x) + dly).toFixed(3);
+    if(w[0] > w[1]){ w.reverse(); D.k = 1 - D.k; }
+    D.moved = true;
+  } else {
+    const dt = xt(x) - D.t; MT.wins[D.i] = D.w.map(v => +(v + dt).toFixed(3)); D.moved = true;
   }
   mDraw();
 });
+const mUp = () => {
+  const D = MT.drag; if(!D) return;
+  MT.drag = null;
+  if(D.kind === "new" && Math.abs(D.b - D.a) > 4){
+    const dly = mDly();
+    const w = [xt(Math.min(D.a, D.b)) + dly, xt(Math.max(D.a, D.b)) + dly].map(v => +v.toFixed(3));
+    const s = curSample();
+    // the first window drawn over the automatic choice replaces it; after that, each adds a row
+    if(MT.auto){ MT.wins = [w]; if(s) s.panels = null; } else { MT.wins.push(w); if(s && s.panels) s.panels.push({spec:true, mass:true}); }
+    mEdit();
+  } else if(D.moved){
+    const w = MT.wins[D.i]; if(w[1] - w[0] < 0.005) w[1] = +(w[0] + 0.01).toFixed(3);
+    mEdit();
+  }
+  mDraw();
+};
+$("#m_svg").addEventListener("pointerup", mUp);
+$("#m_svg").addEventListener("pointercancel", mUp);
 $("#m_svg").addEventListener("wheel", ev => {
   ev.preventDefault();
   const c = xt(svgX(ev)), f = ev.deltaY > 0 ? 1.25 : 0.8;
@@ -2704,17 +2807,62 @@ $("#m_svg").addEventListener("wheel", ev => {
   mDraw();
 }, {passive:false});
 $("#m_full").onclick = () => { const [t] = mSeries(); MT.x0 = t[0]; MT.x1 = t[t.length-1]; mDraw(); };
-$("#m_pick").onclick = () => mOpen("replace");
-$("#m_add").onclick = () => mOpen("add");
-$("#m_auto").onclick = () => { const s = curSample(); if(!s) return; s.windows = null; mRedo(s); };
-$("#m_apply").onclick = () => { const s = curSample(); if(s) mRedo(s); };
+$("#m_pick").onclick = () => mOpen();
+$("#m_auto").onclick = () => { const s = curSample(); if(!s) return; s.windows = null; s.panels = null; MT.reseed = true; mRedo(s); };
+$("#m_apply").onclick = () => {
+  const s = curSample(); if(!s) return;
+  if(MT.file === s.file && !MT.auto){
+    if(!MT.wins.length){ status("no window left — drag across a peak, or press Back to automatic"); return; }
+    s.windows = MT.wins.map(w => w.slice());
+  }
+  mRedo(s);
+};
+
+// ✕ / + on the report preview: which panels each window's row shows
+function prevOverlay(r){
+  const s = curSample(), head = resultsOf(s || {}).find(x => x.panel_boxes) || (r.panel_boxes ? r : null);
+  const imgs = [$("#preview")];
+  // further pages of a long report (_p2, _p3 …)
+  const pngs = (r.figures||[]).map(p => p.split(/[\\/]/).pop()).filter(n => n.endsWith(".png"));
+  $("#prevmore").innerHTML = pngs.slice(1).map((n, k) =>
+    `<div class="pvbox"><img src="/api/file${q({name:n})}&t=${Date.now()}" alt="figure page ${k+2}"><div class="prevov"></div></div>`).join("");
+  $("#prevmore").querySelectorAll("img").forEach(i => imgs.push(i));
+  imgs.forEach(i => { const ov = i.nextElementSibling; if(ov) ov.innerHTML = ""; });
+  if(!head || !s || s.locked || !s.windows || head.panel_boxes.length !== s.windows.length) return;
+  const n = s.windows.length;
+  head.panel_boxes.forEach(b => {
+    const img = imgs[b.page - 1]; if(!img) return;
+    const ov = img.nextElementSibling, i = b.peak - 1;
+    const P = (s.panels && s.panels.length === n) ? s.panels[i] : {spec:true, mass:true};
+    const at = (box, html, cls, act, title) => {
+      ov.insertAdjacentHTML("beforeend", `<button type="button" class="${cls}" data-act="${act}" data-i="${i}" title="${title}"
+        style="left:calc(${(box[2]*100).toFixed(2)}% + 2px);top:calc(${((1-box[3])*100).toFixed(2)}% - 26px)">${html}</button>`);
+    };
+    if(b.spec && b.mass){
+      at(b.spec, "✕", "px", "nospec", "Leave out this spectrum (the mass panel fills the row)");
+      at(b.mass, "✕", "px", "nomass", "Leave out this mass panel (the spectrum fills the row)");
+    } else if(b.spec && !b.mass && b.mass_available && P.mass === false){
+      at(b.spec, "+ mass", "padd", "addmass", "Put the mass panel back");
+    } else if(b.mass && !b.spec && P.spec === false){
+      at(b.mass, "+ spectrum", "padd", "addspec", "Put the spectrum back");
+    }
+  });
+  imgs.forEach(img => { const ov = img.nextElementSibling; if(ov) ov.querySelectorAll("[data-act]").forEach(bt => bt.onclick = () => {
+    const i = +bt.dataset.i;
+    if(!s.panels || s.panels.length !== n) s.panels = s.windows.map(() => ({spec:true, mass:true}));
+    const P = s.panels[i];
+    ({nospec(){P.spec = false;}, nomass(){P.mass = false;}, addmass(){P.mass = true;}, addspec(){P.spec = true;}})[bt.dataset.act]();
+    mRedo(s);
+  }); });
+}
 
 // Redo ONE sample with its own windows; every other result stays as it is.
 async function mRedo(s){
   status(`redoing ${s.name||s.file}…`, true); startProgress();
   try{
-    s.x_range = $("#m_xr").checked && MT.file === s.file ? [+MT.x0.toFixed(3), +MT.x1.toFixed(3)] : null;
-    const res = await api("render", {samples:[{...s, include:true, rt_windows:s.windows||null}], options:options()});
+    if(!$("#m_panel").hidden && MT.file === s.file)
+      s.x_range = $("#m_xr").checked ? [+MT.x0.toFixed(3), +MT.x1.toFixed(3)] : null;
+    const res = await api("render", {samples:[{...sendOf(s), include:true}], options:options()});
     log(res.log);
     const keep = RESULTS.filter(r => (r.session_file || r.file) !== s.file);
     const fresh = res.results || [];
@@ -2723,7 +2871,7 @@ async function mRedo(s){
     PREV = Math.max(0, RESULTS.indexOf(fresh[0]));
     status(fresh.length ? "done" : "failed — see the log");
     drawBatch(); showPreview();
-    if(!$("#m_panel").hidden) mDraw();
+    if(!$("#m_panel").hidden && curSample() === s) mOpen();
   }catch(e){ fail(e); }
   finally{ stopProgress(); }
 }

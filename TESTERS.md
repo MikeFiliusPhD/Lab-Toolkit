@@ -47,9 +47,18 @@ Press **Make figures**. Results appear as a table (RT, purity, mass found, notes
 to see its figure.
 
 If the automatic peak is not the one you mean (it only works reliably for very pure
-compounds), use **Select peak by hand**: drag across the peak on the TIC or a UV trace, add
-more peaks if there are several, then **Lock and next →**. A locked sample is kept as it is and
-is not redone by Make figures. **Back to automatic** and **Redo this sample** undo or rerun one.
+compounds), use **Select peak by hand**. The automatic window shows as band 1 on the TIC (or a
+UV trace). Edit it on the plot: drag an edge to widen or narrow a band, drag the band to move
+it, **×** above it removes it, and dragging across empty space adds a new band. Exact times can
+be typed in the boxes under the plot. Press **Redo this sample**, then **Lock and next →**. A
+locked sample is kept as it is and is not redone by Make figures. **Back to automatic** undoes
+the hand-picking.
+
+Several bands make one report per sample: **A** is the chromatogram overview, **B** is band 1,
+**C** band 2, and so on, each with its spectrum and mass panel. On the preview, **✕** at the
+top right of a spectrum or mass panel leaves it out and the other fills that row; **+ mass** or
+**+ spectrum** puts it back. The results table has one row per sample, with the extra peaks
+listed in it.
 
 ### The sidebar, briefly
 

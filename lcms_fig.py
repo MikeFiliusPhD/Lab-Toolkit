@@ -2897,6 +2897,32 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
         # 2+ of 1352 Da (paired with 1353.0, which is really its 8+).
         return zmax or int(min(80, max(12, 80000 / max(m, 1.0))))
 
+    def run_of(mem, z0):
+        """Keep only the contiguous charge series around z0 (one missing state allowed): a real
+        ESI envelope is a run of neighbouring charges; scattered hits are chance matches, which a
+        busy spectrum offers at high charge (a noisy tail once read as 54 kDa at 30+ to 60+)."""
+        zs = sorted(set(mem.values()))
+        if z0 not in zs:
+            return {}
+        k = zs.index(z0)
+        a = b = k
+        while a > 0 and zs[a] - zs[a - 1] <= 2:
+            a -= 1
+        while b < len(zs) - 1 and zs[b + 1] - zs[b] <= 2:
+            b += 1
+        keep = set(zs[a:b + 1])
+        return {j: z for j, z in mem.items() if z in keep}
+
+    def enough(mem):
+        """A series worth believing. Above 3+ at least three ions (two agree by chance far too
+        often on a quad: 1038.9 and 1246.4 "are" 6+ and 5+ of 6224). And a protein carrying
+        many charges shows many charge states: at least a third of its highest charge (18+ needs
+        6 states; random peaks reach 3 or 4 at 12+ to 22+)."""
+        if not mem:
+            return False
+        zt = max(mem.values())
+        return zt < 4 or len(mem) >= max(3, -(-zt // 3))
+
     def zall(M):
         # every charge whose ion falls inside the measured m/z range
         return max(1, int(M / max(float(pk[:, 0].min()) - PROTON, 1.0)) + 1)
@@ -2913,7 +2939,10 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
                 M = z * (pk[i, 0] - PROTON)
                 if not any(fits(j, M, z2) for j in left if j != i for z2 in (z - 1, z + 1) if z2 >= 1):
                     continue
-                n = len(claim(M, zall(M)))
+                mem_ = run_of(claim(M, zall(M)), z)
+                if not enough(mem_):
+                    continue
+                n = len(mem_)
                 if best is None or n > best[2]:
                     best = (M, z, n)
             if best:
@@ -2921,10 +2950,8 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
                 break
         if cand is None:
             break
-        mem = claim(cand[0], zall(cand[0]))
-        # two ions at high charge agree by coincidence far too often on a quad (peptide A:
-        # 1038.9 and 1246.4 "are" 6+ and 5+ of 6224): above 3+ ask for a third ion
-        if max(mem.values()) >= 4 and len(mem) < 3:
+        mem = run_of(claim(cand[0], zall(cand[0])), cand[1])
+        if not enough(mem):
             for j in mem:
                 left.discard(j)
                 skipped.append(j)
@@ -2966,10 +2993,16 @@ def analyse_window(run, pk, proc, expected=None):
     return out
 
 
-def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, x_range=None):
-    """UV and TIC with every chosen window shaded and numbered, then per window a row:
-    its mass spectrum (m/z, ion below) and its mass panel (deconvolution, or with a single
-    charge state the same peak on a mass axis, labelled as such)."""
+def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, x_range=None, panels=None):
+    """Several windows chosen by hand: one report per sample.
+
+    A = the overview (UV and TIC with every window shaded and numbered); then one lettered row
+    per window: its m/z spectrum and its mass panel (deconvolution, or with one charge state the
+    same peak on a mass axis). `panels` (one {"spec": bool, "mass": bool} per window, from the ✕
+    on the preview) can leave out either panel; the other then takes the whole row. A window
+    without a charge series shows its spectrum across the row. On a page: the overview and three
+    peaks on page 1, then four per page. Returns (paths, boxes): boxes say where each row's panels
+    sit on its page, in figure fractions, so the page can put its ✕ / + on them."""
     st = cfg["style"]
     setup_style(st)
     show_uv = bool(uv) and st.get("show_uv", True)
@@ -2980,123 +3013,199 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
     head = method_lines(res_head, st) if st.get("show_method") else None
     head = (head or [name]) + [f"{len(rows)} peaks chosen by hand"]
     n = len(rows)
-    ratios = ([1.0] if show_uv else []) + ([0.9] if show_tic else []) + [1.15] * n
-    on_page = str(st.get("page", "none")).lower() in PAGE_MM
-    if not on_page:
-        st = dict(st, height_mm=st["height_mm"] * (0.55 + 0.38 * n))
-    fig, gs = new_figure(st, ratios, head, ncols=2)
     col, lw = st["color"], st["line_width"]
-    axes_left = []
-    r = 0
+    on_page = str(st.get("page", "none")).lower() in PAGE_MM
     x0, x1 = (x_range if x_range else (float(run.rt.min()), float(run.rt.max())))
-    if show_uv:
-        ax = fig.add_subplot(gs[r, :]); r += 1
-        t, y, b = (np.asarray(uv[k], float) for k in ("t", "y", "baseline"))
-        yc = y - b
-        inwin = (t >= x0) & (t <= x1)
-        top = float(yc[inwin].max()) if inwin.any() and yc[inwin].max() > 0 else 1.0
-        ax.plot(t, 100 * yc / top, color=col, lw=lw)
-        dly = float(uv.get("delay_min") or 0.0)
-        dly = dly if abs(dly) < 0.5 else 0.0
-        for i, w in enumerate(rows):
-            c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
-            k = (t >= w["rt_lo"] - dly) & (t <= w["rt_hi"] - dly)
-            if k.any():
-                ax.fill_between(t[k], 0, 100 * yc[k] / top, color=c, alpha=0.25, lw=0)
-                j = int(np.argmax(np.where(k, yc, -np.inf)))
-                ax.annotate(f"{i + 1}\n{t[j]:.2f} min", (t[j], 100 * yc[j] / top), xytext=(0, 2),
-                            textcoords="offset points", ha="center", va="bottom", color=c,
-                            fontsize=st["font_size"] - 1, fontweight="bold")
-        ax.set_xlim(x0, x1); ax.set_ylim(-3, 135)
-        ax.set_ylabel(f"A$_{{{uv['wl']}}}$ (%)"); ax.set_xlabel("Retention time (min)")
-        ax.text(0.99, 0.94, f"UV {uv['wl']} nm", transform=ax.transAxes, ha="right", va="top",
-                fontsize=st["font_size"] - 1)
-        axes_left.append(ax)
-    if show_tic:
-        ax = fig.add_subplot(gs[r, :]); r += 1
-        tr = np.asarray(run.tic, float)
-        inwin = (run.rt >= x0) & (run.rt <= x1)
-        top = float(tr[inwin].max()) or 1.0
-        ax.plot(run.rt, 100 * tr / top, color=col, lw=lw)
-        for i, w in enumerate(rows):
-            c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
-            ax.axvspan(w["rt_lo"], w["rt_hi"], color=c, alpha=0.2, lw=0)
-            ax.text((w["rt_lo"] + w["rt_hi"]) / 2, 104, str(i + 1), ha="center", color=c, fontweight="bold",
-                    fontsize=st["font_size"] - 1)
-        ax.set_xlim(x0, x1); ax.set_ylim(0, 114)
-        ax.set_ylabel("Rel. intensity (%)"); ax.set_xlabel("Retention time (min)")
-        ax.text(0.01, 0.92, "TIC", transform=ax.transAxes, va="top", fontsize=st["font_size"] - 1)
-        axes_left.append(ax)
     lo, hi = run.scan_window
     mz_lo = lo if lo else min(float(w["mz"].min()) for w in rows if len(w["mz"]))
     mz_hi = hi if hi else max(float(w["mz"].max()) for w in rows if len(w["mz"]))
     pad = 0.03 * (mz_hi - mz_lo)
-    for i, w in enumerate(rows):
+
+    def has_mass(w):
+        return w.get("main") is not None and "mass_axis" in w and len(w["mass_axis"])
+
+    def want(i):
+        p = (panels[i] if panels and i < len(panels) and isinstance(panels[i], dict) else {}) or {}
+        spec, mass = p.get("spec", True) is not False, p.get("mass", True) is not False
+        if not has_mass(rows[i]):
+            mass = False
+        if not spec and not mass:
+            spec = True
+        return spec, mass
+
+    # pages: everything on one sheet unless it is a real page with more than three peaks
+    chunks = [list(range(n))]
+    if on_page and n > 3:
+        chunks = [list(range(3))] + [list(range(k, min(n, k + 4))) for k in range(3, n, 4)]
+
+    def overview(fig, gs, r):
+        axes = []
+        if show_uv:
+            ax = fig.add_subplot(gs[r, :]); r += 1
+            t, y, b = (np.asarray(uv[k], float) for k in ("t", "y", "baseline"))
+            yc = y - b
+            inwin = (t >= x0) & (t <= x1)
+            top = float(yc[inwin].max()) if inwin.any() and yc[inwin].max() > 0 else 1.0
+            ax.plot(t, 100 * yc / top, color=col, lw=lw)
+            dly = float(uv.get("delay_min") or 0.0)
+            dly = dly if abs(dly) < 0.5 else 0.0
+            for i, w in enumerate(rows):
+                c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
+                k = (t >= w["rt_lo"] - dly) & (t <= w["rt_hi"] - dly)
+                if k.any():
+                    ax.fill_between(t[k], 0, 100 * yc[k] / top, color=c, alpha=0.25, lw=0)
+                    j = int(np.argmax(np.where(k, yc, -np.inf)))
+                    ax.annotate(f"{i + 1}\n{t[j]:.2f} min", (t[j], 100 * yc[j] / top), xytext=(0, 2),
+                                textcoords="offset points", ha="center", va="bottom", color=c,
+                                fontsize=st["font_size"] - 1, fontweight="bold")
+            ax.set_xlim(x0, x1); ax.set_ylim(-3, 135)
+            ax.set_ylabel(f"A$_{{{uv['wl']}}}$ (%)"); ax.set_xlabel("Retention time (min)")
+            ax.text(0.99, 0.94, f"UV {uv['wl']} nm", transform=ax.transAxes, ha="right", va="top",
+                    fontsize=st["font_size"] - 1)
+            axes.append(ax)
+        if show_tic:
+            ax = fig.add_subplot(gs[r, :]); r += 1
+            tr = np.asarray(run.tic, float)
+            inwin = (run.rt >= x0) & (run.rt <= x1)
+            top = float(tr[inwin].max()) or 1.0
+            ax.plot(run.rt, 100 * tr / top, color=col, lw=lw)
+            for i, w in enumerate(rows):
+                c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
+                ax.axvspan(w["rt_lo"], w["rt_hi"], color=c, alpha=0.2, lw=0)
+                ax.text((w["rt_lo"] + w["rt_hi"]) / 2, 104, str(i + 1), ha="center", color=c, fontweight="bold",
+                        fontsize=st["font_size"] - 1)
+            ax.set_xlim(x0, x1); ax.set_ylim(0, 114)
+            ax.set_ylabel("Rel. intensity (%)"); ax.set_xlabel("Retention time (min)")
+            ax.text(0.01, 0.92, "TIC", transform=ax.transAxes, va="top", fontsize=st["font_size"] - 1)
+            axes.append(ax)
+        return axes, r
+
+    def spectrum(ax, i, w, title):
         c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
-        axs = fig.add_subplot(gs[r, 0]); axm = fig.add_subplot(gs[r, 1]); r += 1
         mz, it = w["mz"], w["int"]
         yy = 100 * it / it.max() if len(it) and it.max() > 0 else it
         if run.profile:
-            axs.plot(mz, yy, color=col, lw=lw * 0.7)
+            ax.plot(mz, yy, color=col, lw=lw * 0.7)
         else:
-            axs.vlines(mz, 0, yy, color=col, lw=lw * 0.7)
+            ax.vlines(mz, 0, yy, color=col, lw=lw * 0.7)
+        labs, ionpairs = [], []
         m_ = w.get("main")
-        labs = []
-        ionpairs = []
         if m_:
             for (x_, z, _i) in m_["ions"]:
                 k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
                 h = float(yy[k].max()) if k.any() else 0.0
-                t, cc = ion_label(axs, x_, z, h, st, col, st["font_size"] - 2, linespacing=1.05)
+                t, cc = ion_label(ax, x_, z, h, st, col, st["font_size"] - 2, linespacing=1.05)
                 labs.append(t)
                 ionpairs.append((t, cc))
-        axs.set_xlim(mz_lo - pad, mz_hi + pad); axs.set_ylim(0, 132)
-        axs.set_xlabel("m/z", style="italic"); axs.set_ylabel("Rel. intensity (%)")
-        axs.set_title(f"Peak {i + 1} · {w['rt_lo']:.2f}–{w['rt_hi']:.2f} min", loc="left", color=c,
-                      fontsize=st["font_size"], fontweight="bold")
-        declutter(axs, labs, obstacles=[t.xy for t in labs])
-        sync_ion_labels(ionpairs)
-        if m_ is not None and "mass_axis" in w and len(w["mass_axis"]):
-            ma, mi = np.asarray(w["mass_axis"]), np.asarray(w["mass_int"])
-            win = max(60.0, 0.06 * m_["M"])
-            sel = np.abs(ma - w["found"]) <= win
-            ym = 100 * mi / mi[sel].max() if sel.any() and mi[sel].max() > 0 else mi
-            if w["deconvoluted"]:
-                axm.plot(ma[sel], ym[sel], color=col, lw=lw)
-            else:
-                axm.vlines(ma[sel], 0, ym[sel], color=col, lw=lw)
-            axm.text(w["found"], 104, f"{w['found']:.1f}", ha="center", color=c, fontweight="bold",
-                     fontsize=st["font_size"] - 0.5)
-            axm.set_xlim(w["found"] - win, w["found"] + win); axm.set_ylim(0, 128)
-            axm.set_xlabel("Deconvoluted mass (Da)" if w["deconvoluted"] else "Mass (Da)")
-            axm.set_ylabel("Rel. intensity (%)")
-            zs = w["zs"]
-            note = (f"{min(zs)}+ to {max(zs)}+" if len(zs) > 2 else ", ".join(f"{z}+" for z in zs)) if w["deconvoluted"] \
-                else f"from [M+{'' if zs[0] == 1 else zs[0]}H]$^{{{'' if zs[0] == 1 else zs[0]}+}}$ only (1 charge state)"
-            axm.set_title(note, loc="left", fontsize=st["font_size"] - 1.5, color=st["satellite_color"])
-            lines = []
-            cm = w.get("calc")
-            if cm:
-                lines.append(f"Calc. ({cm[1]}): {cm[0]:.2f} Da")
-            lines.append(f"Found: {w['found']:.2f} Da")
-            if st["show_result_box"]:
-                axm.text(0.98, 0.97, "\n".join(lines), transform=axm.transAxes, ha="right", va="top",
-                         fontsize=st["font_size"] - 1.5, linespacing=1.15)
+        ax.set_xlim(mz_lo - pad, mz_hi + pad); ax.set_ylim(0, 132)
+        ax.set_xlabel("m/z", style="italic"); ax.set_ylabel("Rel. intensity (%)")
+        if title:
+            ax.set_title(title, loc="left", color=c, fontsize=st["font_size"], fontweight="bold")
+        if not m_:
+            ax.text(0.99, 0.95, "no charge series found in this window", transform=ax.transAxes, ha="right",
+                    va="top", color=st["problem_color"], fontsize=st["font_size"] - 1.5)
+        return labs, ionpairs
+
+    def masspanel(ax, i, w, title):
+        c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
+        m_ = w["main"]
+        ma, mi = np.asarray(w["mass_axis"]), np.asarray(w["mass_int"])
+        win = max(60.0, 0.06 * m_["M"])
+        sel = np.abs(ma - w["found"]) <= win
+        ym = 100 * mi / mi[sel].max() if sel.any() and mi[sel].max() > 0 else mi
+        if w["deconvoluted"]:
+            ax.plot(ma[sel], ym[sel], color=col, lw=lw)
         else:
-            axm.axis("off")
-            axm.text(0.02, 0.6, "no charge series found in this window", transform=axm.transAxes,
-                     color=st["problem_color"], fontsize=st["font_size"] - 1)
-    if not on_page:
-        fig.tight_layout(pad=0.4, h_pad=0.8, w_pad=0.8)
-    if st.get("panel_labels", True):
-        place_panel_letters(fig, [a for a in fig.axes if a.axison], st)
+            ax.vlines(ma[sel], 0, ym[sel], color=col, lw=lw)
+        ax.text(w["found"], 104, f"{w['found']:.1f}", ha="center", color=c, fontweight="bold",
+                fontsize=st["font_size"] - 0.5)
+        ax.set_xlim(w["found"] - win, w["found"] + win); ax.set_ylim(0, 128)
+        ax.set_xlabel("Deconvoluted mass (Da)" if w["deconvoluted"] else "Mass (Da)")
+        ax.set_ylabel("Rel. intensity (%)")
+        zs = w["zs"]
+        note = (f"{min(zs)}+ to {max(zs)}+" if len(zs) > 2 else ", ".join(f"{z}+" for z in zs)) if w["deconvoluted"] \
+            else f"from [M+{'' if zs[0] == 1 else zs[0]}H]$^{{{'' if zs[0] == 1 else zs[0]}+}}$ only (1 charge state)"
+        if title:
+            ax.set_title(title, loc="left", color=c, fontsize=st["font_size"], fontweight="bold")
+        ax.text(0.01, 0.97, note, transform=ax.transAxes, ha="left", va="top",
+                fontsize=st["font_size"] - 1.5, color=st["satellite_color"])
+        lines = []
+        cm = w.get("calc")
+        if cm:
+            lines.append(f"Calc. ({cm[1]}): {cm[0]:.2f} Da")
+        lines.append(f"Found: {w['found']:.2f} Da")
+        if st["show_result_box"]:
+            ax.text(0.98, 0.97, "\n".join(lines), transform=ax.transAxes, ha="right", va="top",
+                    fontsize=st["font_size"] - 1.5, linespacing=1.15)
+
+    letters = iter(panel_letters(st, 1 + n) if st.get("panel_labels", True) else [None] * (1 + n))
+    figs, boxes = [], []
+    for pg, idx in enumerate(chunks):
+        first = pg == 0
+        ratios = (([1.0] if show_uv else []) + ([0.9] if show_tic else []) if first else []) + [1.15] * len(idx)
+        sst = st
+        if not on_page:
+            sst = dict(st, height_mm=st["height_mm"] * (0.55 + 0.38 * n))
+        fig, gs = new_figure(sst, ratios, head if first else [f"{name} — page {pg + 1}"], ncols=2)
+        lettered = []
+        r = 0
+        if first:
+            ov, r = overview(fig, gs, r)
+            lettered.append((ov[0], next(letters)))
+        rowaxes = []
+        for i in idx:
+            w = rows[i]
+            spec_on, mass_on = want(i)
+            title = f"Peak {i + 1} · {w['rt_lo']:.2f}–{w['rt_hi']:.2f} min"
+            axs = axm = None
+            if spec_on and mass_on:
+                axs = fig.add_subplot(gs[r, 0]); axm = fig.add_subplot(gs[r, 1])
+            elif spec_on:
+                axs = fig.add_subplot(gs[r, :])
+            else:
+                axm = fig.add_subplot(gs[r, :])
+            r += 1
+            labs, pairs = spectrum(axs, i, w, title) if axs is not None else ([], [])
+            if axm is not None:
+                masspanel(axm, i, w, None if axs is not None else title)
+            lettered.append((axs if axs is not None else axm, next(letters)))
+            rowaxes.append((i, axs, axm, labs, pairs, spec_on, mass_on))
+        if not on_page:
+            fig.tight_layout(pad=0.4, h_pad=0.8, w_pad=0.8)
+        for (i, axs, axm, labs, pairs, spec_on, mass_on) in rowaxes:
+            if axs is not None:
+                declutter(axs, labs, obstacles=[t.xy for t in labs])
+                sync_ion_labels(pairs)
+        fig.canvas.draw()
+        for ax, lab in lettered:
+            if lab:
+                p_ = ax.get_position()
+                fig.text(max(p_.x0 - 0.062, 0.006), min(p_.y1 + 0.006, 0.995), lab,
+                         fontweight="bold", fontsize=st["font_size"] + 1, va="bottom", ha="left")
+        for (i, axs, axm, labs, pairs, spec_on, mass_on) in rowaxes:
+            bb = lambda a: None if a is None else [round(v, 4) for v in (a.get_position().x0, a.get_position().y0,
+                                                                         a.get_position().x1, a.get_position().y1)]
+            boxes.append({"peak": i + 1, "page": pg + 1, "spec": bb(axs), "mass": bb(axm),
+                          "mass_available": bool(has_mass(rows[i]))})
+        figs.append(fig)
+
     paths = []
     for fmt in cfg["output"]["formats"]:
-        p = f"{out_base}.{fmt}"
-        fig.savefig(p, dpi=cfg["output"]["dpi"])
-        paths.append(p)
-    plt.close(fig)
-    return paths
+        if fmt == "pdf" and len(figs) > 1:
+            from matplotlib.backends.backend_pdf import PdfPages
+            p = f"{out_base}.pdf"
+            with PdfPages(p) as pdf:
+                for f_ in figs:
+                    pdf.savefig(f_)
+            paths.append(p)
+            continue
+        for pg, f_ in enumerate(figs):
+            p = f"{out_base}.{fmt}" if pg == 0 else f"{out_base}_p{pg + 1}.{fmt}"
+            f_.savefig(p, dpi=cfg["output"]["dpi"])
+            paths.append(p)
+    for f_ in figs:
+        plt.close(f_)
+    return paths, boxes
 
 
 def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
@@ -3117,7 +3226,8 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
               (f"M {w['found']:.2f} Da from {', '.join(f'{z}+' for z in w.get('zs', []))}"
                + ("" if w.get("deconvoluted") else " (one charge state)") if mm else "no charge series"))
     base = os.path.join(cfg["output"]["dir"], name)
-    figs = make_figure_multi(name, run, rows, uv, cfg, base, read_meta_txt(path), x_range=sample.get("x_range"))
+    figs, boxes = make_figure_multi(name, run, rows, uv, cfg, base, read_meta_txt(path),
+                                    x_range=sample.get("x_range"), panels=sample.get("window_panels"))
     out = []
     for k, w in enumerate(rows):
         cm = w.get("calc")
@@ -3132,7 +3242,9 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
                     "mass_calc_avg": sample.get("mass_avg") if k == 0 else None,
                     "mass_calc_mono": sample.get("mass_mono") if k == 0 else None,
                     "delta_da": None if d is None else round(d, 2), "peak": k + 1,
-                    "figures": figs, **(uv_summary(uv) if (uv and k == 0) else {})})
+                    "figures": figs, **({"panel_boxes": boxes, "pages": max(b["page"] for b in boxes)}
+                                        if (k == 0 and boxes) else {}),
+                    **(uv_summary(uv) if (uv and k == 0) else {})})
     return out
 
 def load_config(path):

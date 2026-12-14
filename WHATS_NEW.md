@@ -1,3 +1,21 @@
+# v1.38 — pick peaks on the plot; one report per sample
+
+**Compound**
+- **Peak picking is done on the bands themselves.** *Select peak by hand* shows the automatic
+  window as band 1. Drag an edge to widen or narrow it, drag the band to move it, **×** above a
+  band removes it, drag across empty space to add another. Exact start and end times can be typed
+  under the plot. *Add another peak* is gone; you no longer need it.
+- **One report per sample.** With several bands the figure is lettered **A** (overview), then
+  **B** for band 1, **C** for band 2, and so on. Long reports continue on a second page (PNG `_p2`,
+  one multi-page PDF). The preview counter, arrows and the results table count samples, not peaks;
+  the extra peaks are listed inside the sample's row.
+- **Leave out a panel per row.** On the preview, **✕** at the top right of a spectrum or a mass
+  panel drops it and the other fills the row. **+ mass** / **+ spectrum** brings it back.
+- **Fixed: fake heavy masses in noisy windows** (from the 1.37 change). Only a run of
+  neighbouring charge states counts as a series (one missing state allowed), and a high-charge
+  series needs enough states. A tail window that read as 54 kDa now says *no charge series*;
+  the 10.8 kDa protein reads as before. Random-noise cases added to `tests/check_ladder.py`.
+
 # v1.37 — paper-style ion labels; protein charge states without a mass
 
 **Compound**
