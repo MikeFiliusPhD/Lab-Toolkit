@@ -135,7 +135,10 @@ DEFAULTS = {
         "panel_labels": ["A", "B", "C"],
         "titles": False,              # small titles above panels
         "label_charges": True,
-        "charge_label": "mz_ion",     # "z" -> "15+",  "z_mz" -> "15+\n717.7", "mz_ion" -> "717.7\n[M+15H]15+"
+        "charge_label": "paper",      # "paper" -> bold "717.7" with a bold "+15" in charge_color under it
+                                      # (default); "mz_ion" -> "717.7\n[M+15H]15+" (lab journal);
+                                      # "z" -> "15+";  "z_mz" -> "15+\n717.7"
+        "charge_color": "#D62728",    # the "+15" of the "paper" ion labels
         "mass_decimals": 1,
         "show_result_box": True,      # calc / found / delta text in panel C
         "mark_other_tic_peaks": False,
@@ -985,6 +988,35 @@ def declutter(ax, texts, pad_px=1.5, fixed=0, obstacles=()):
     return hidden
 
 
+def ion_label(ax, mz, z, h, st, col, fs, linespacing=1.1):
+    """One ion label in the spectrum. Returns (label, companion).
+
+    "paper": the m/z in bold, with the charge (+z) in bold charge_color on the line below it,
+    right above the peak. Two colours need two texts; the first carries both lines (the second
+    left blank) so the de-cluttering sizes and moves it as one label, and sync_ion_labels() then
+    puts the coloured charge back underneath wherever the label ended up.
+    Any other style: one text, as before."""
+    kw = dict(xytext=(0, 1.5), textcoords="offset points", ha="center", va="bottom",
+              fontsize=fs, linespacing=linespacing)
+    if st.get("charge_label") == "paper":
+        t = ax.annotate(f"{mz:.1f}\n\u2007", (mz, h), color=col, fontweight="bold", **kw)
+        c = ax.annotate(f"+{z}", (mz, h), color=st.get("charge_color", "#D62728"), fontweight="bold", **kw)
+        return t, c
+    zz = "" if z == 1 else str(z)
+    if st.get("charge_label", "mz_ion") == "mz_ion":
+        return ax.annotate(f"{mz:.1f}\n[M+{zz}H]$^{{{zz}+}}$", (mz, h), color=col, **kw), None
+    txt = f"{z}+" if st["charge_label"] == "z" else f"{z}+\n{mz:.1f}"
+    return ax.annotate(txt, (mz, h), color=st.get("accent", col), **kw), None
+
+
+def sync_ion_labels(pairs):
+    """After declutter(): move each coloured charge to where its label went, hide it with it."""
+    for t, c in pairs:
+        if c is not None:
+            c.xyann = t.xyann
+            c.set_visible(t.get_visible())
+
+
 def panel_letters(st, n):
     pl = st["panel_labels"]
     if not pl:
@@ -1069,20 +1101,14 @@ def make_figure(res, cfg, out_base):
     else:
         axB.vlines(x, 0, yB, lw=lw * 0.7, color=col)
     labelsB = []
+    ionpairsB = []                                # (label, coloured charge) - see ion_label()
     if st["label_charges"]:
         for r in res["charges"]:
             w = np.abs(x - r["mz_apex"]) < 0.5
             h = yB[w].max() if w.any() else 0
-            if st["charge_label"] == "mz_ion":       # the m/z, and below it which ion it is
-                zz = r["z"]
-                txt = f"{r['mz_apex']:.1f}\n[M+{'' if zz == 1 else zz}H]$^{{{'' if zz == 1 else zz}+}}$"
-                tcol = col
-            else:
-                txt = f"{r['z']}+" if st["charge_label"] == "z" else f"{r['z']}+\n{r['mz_apex']:.1f}"
-                tcol = acc
-            labelsB.append(axB.annotate(txt, (r["mz_apex"], h), xytext=(0, 1.5), textcoords="offset points",
-                         ha="center", va="bottom", fontsize=st["font_size"] - 1.5, color=tcol,
-                         linespacing=1.1))
+            t, c = ion_label(axB, r["mz_apex"], r["z"], h, {**st, "accent": acc}, col, st["font_size"] - 1.5)
+            labelsB.append(t)
+            ionpairsB.append((t, c))
     mzr = res.get("mz_range") or [x.min(), x.max()]
     _p = 0.03 * (mzr[1] - mzr[0])                 # a peak at the scan edge stays visible
     axB.set_xlim(mzr[0] - _p, mzr[1] + _p); axB.set_ylim(0, (yB.max()) * 1.15)
@@ -1153,6 +1179,7 @@ def make_figure(res, cfg, out_base):
     place_panel_letters(fig, axes_all, st)
     hid = declutter(axU, labels_uv, obstacles=[t.xy for t in labels_uv]) if axU is not None else []
     hid += declutter(axB, labelsB, obstacles=[t.xy for t in labelsB])
+    sync_ion_labels(ionpairsB)
     if axC is not None:
         hid += declutter(axC, labelsC, fixed=1, obstacles=[t.xy for t in labelsC])
     for h in hid:
@@ -2864,19 +2891,37 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
         mem = claim(expected, zl)
         if mem:
             add(mem, True)
+    def zcap(m):
+        # Highest charge worth trying for a peak at m/z m: masses up to ~80 kDa. A fixed 12 made
+        # the right reading of a 10.8 kDa protein's 16+ ion impossible, so 677.0 came back as the
+        # 2+ of 1352 Da (paired with 1353.0, which is really its 8+).
+        return zmax or int(min(80, max(12, 80000 / max(m, 1.0))))
+
+    def zall(M):
+        # every charge whose ion falls inside the measured m/z range
+        return max(1, int(M / max(float(pk[:, 0].min()) - PROTON, 1.0)) + 1)
+
     while True:
         cand = None
         for i in sorted(left, key=lambda j: -pk[j, 1]):
-            for z in range(1, (zmax or 12) + 1):
+            # Every charge at which this peak has a partner one charge up or down; of those, the
+            # reading that explains the MOST peaks wins, and among equals the lowest charge (the
+            # reading that needs no dimer). "Lowest charge with a partner" alone picks a chance
+            # pairing for proteins, whose many charge states line up with low-z readings by accident.
+            best = None
+            for z in range(1, zcap(pk[i, 0]) + 1):
                 M = z * (pk[i, 0] - PROTON)
-                if any(fits(j, M, z2) for j in left if j != i for z2 in (z - 1, z + 1) if z2 >= 1):
-                    cand = (M, z)
-                    break
-            if cand:
+                if not any(fits(j, M, z2) for j in left if j != i for z2 in (z - 1, z + 1) if z2 >= 1):
+                    continue
+                n = len(claim(M, zall(M)))
+                if best is None or n > best[2]:
+                    best = (M, z, n)
+            if best:
+                cand = best[:2]
                 break
         if cand is None:
             break
-        mem = claim(cand[0], (zmax or 12))
+        mem = claim(cand[0], zall(cand[0]))
         # two ions at high charge agree by coincidence far too often on a quad (peptide A:
         # 1038.9 and 1246.4 "are" 6+ and 5+ of 6224): above 3+ ask for a third ion
         if max(mem.values()) >= 4 and len(mem) < 3:
@@ -2997,19 +3042,20 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
             axs.vlines(mz, 0, yy, color=col, lw=lw * 0.7)
         m_ = w.get("main")
         labs = []
+        ionpairs = []
         if m_:
             for (x_, z, _i) in m_["ions"]:
                 k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
                 h = float(yy[k].max()) if k.any() else 0.0
-                zz = "" if z == 1 else str(z)
-                labs.append(axs.annotate(f"{x_:.1f}\n[M+{zz}H]$^{{{zz}+}}$", (x_, h), xytext=(0, 1.5),
-                                         textcoords="offset points", ha="center", va="bottom",
-                                         fontsize=st["font_size"] - 2, linespacing=1.05, color=col))
+                t, cc = ion_label(axs, x_, z, h, st, col, st["font_size"] - 2, linespacing=1.05)
+                labs.append(t)
+                ionpairs.append((t, cc))
         axs.set_xlim(mz_lo - pad, mz_hi + pad); axs.set_ylim(0, 132)
         axs.set_xlabel("m/z", style="italic"); axs.set_ylabel("Rel. intensity (%)")
         axs.set_title(f"Peak {i + 1} · {w['rt_lo']:.2f}–{w['rt_hi']:.2f} min", loc="left", color=c,
                       fontsize=st["font_size"], fontweight="bold")
         declutter(axs, labs, obstacles=[t.xy for t in labs])
+        sync_ion_labels(ionpairs)
         if m_ is not None and "mass_axis" in w and len(w["mass_axis"]):
             ma, mi = np.asarray(w["mass_axis"]), np.asarray(w["mass_int"])
             win = max(60.0, 0.06 * m_["M"])

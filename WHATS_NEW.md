@@ -1,3 +1,18 @@
+# v1.37 — paper-style ion labels; protein charge states without a mass
+
+**Compound**
+- **Ion labels** (sidebar, *On the figure*): *m/z + [M+zH]z+ (lab journal)* as before, or
+  *bold m/z + red +z (paper)*: the m/z in bold with the charge as a bold red **+17** under it.
+  **Paper is now the default**; the lab-journal labels are one click away.
+  Used in the single-peak and the multi-peak figure; remembered like the other settings.
+- **Fixed: wrong mass for proteins when peaks were selected by hand without a mass.** With
+  several peaks selected and no Exact mass/MW entered, a 10.8 kDa protein came back as 1352 Da
+  (its 16+ ion read as 2+, paired by chance with its 8+). The charge reading now takes the
+  interpretation that explains the most peaks (lowest charge among equals) and considers charges
+  up to ~80 kDa instead of stopping at 12+. Small peptides read as before (checked: 2+/3+,
+  1+/2+ not a dimer, 3+–8+ conjugate; `tests/check_ladder.py`). With a mass entered, or with
+  one peak (automatic), nothing changes.
+
 # v1.36 — "latest version" next to the version number
 
 - Next to the version at the top: **✓ latest version** when GitHub has nothing newer,

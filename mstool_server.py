@@ -446,6 +446,8 @@ def build_cfg(opts):
             proc[k] = bool(opts[k])
     if opts.get("panel_labels") is False:
         st["panel_labels"] = []
+    if opts.get("charge_label") in ("mz_ion", "paper", "z", "z_mz"):
+        st["charge_label"] = opts["charge_label"]
     for k in ("method_text", "orientation"):
         if opts.get(k) not in (None, ""):
             st[k] = str(opts[k])

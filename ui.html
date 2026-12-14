@@ -612,6 +612,11 @@
         <div class="row"><span class="small">above</span><span class="grow"></span><span class="mono small" id="p_lblmin_v">5 %</span><span class="small">&nbsp;of the base peak</span></div>
         <input type="range" id="p_lblmin" min="1" max="25" step="1" value="5" style="width:100%">
       </div>
+      <div class="row" style="margin:6px 0 2px"><span class="small" style="flex:none">Ion labels</span>
+        <select id="o_ionlab" style="flex:1">
+          <option value="paper" selected>bold m/z + red +z (paper)</option>
+          <option value="mz_ion">m/z + [M+zH]z+ (lab journal)</option>
+        </select></div>
       <label class="chk"><input type="checkbox" id="o_ljdelta">Lab journal: Δ to the main mass on deconvoluted peaks</label>
       <div class="small" style="margin:0 0 4px 22px">Masses only when off (papers). No guesses of what a
         mass is, either way.</div>
@@ -1770,7 +1775,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.36 (2026-12-14)";
+const UI_VERSION = "1.37 (2026-12-14)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2368,6 +2373,7 @@ function options(){
     label_min_pct: parseFloat($("#p_lblmin").value),
     show_deconv: $("#o_deconv").checked,
     deconv_delta: $("#o_ljdelta").checked,
+    charge_label: $("#o_ionlab").value,
     show_area_table: $("#o_areas").checked,
     show_uv_table: $("#o_uvtab").checked,
     area_min_pct: $("#g_areamin").value,
@@ -2736,7 +2742,7 @@ $("#m_unlock").onclick = () => { const s = curSample(); if(s){ s.locked = false;
 // ---------- settings persistence ----------
 const SETTING_IDS = ["p_wl","g_page","g_orient","g_margin","g_width","g_panelmm","g_fs",
   "g_col","g_acc","g_win","o_uv","o_tic","o_method","o_deconv","p_mode","o_sat","o_panels","p_lblmin",
-  "o_ljdelta"];
+  "o_ljdelta","o_ionlab"];
 // v1.26: the retired settings (peak basis, UV background and thresholds, tables, ...) are no
 // longer saved or restored, so an old saved value cannot switch a hidden option back on.
 function saveSettings(){
