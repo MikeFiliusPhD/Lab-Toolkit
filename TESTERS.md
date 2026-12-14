@@ -9,22 +9,10 @@ If something is confusing, that is the bug — tell Mike rather than working aro
 
 ## 1. Install
 
-Put the whole folder somewhere, e.g. `~/Documents/Lab_Toolkit`. In Terminal (Mac) or
-Command Prompt (Windows):
-
-```
-cd ~/Documents/Lab_Toolkit
-python3 mstool_server.py
-```
-
-(Windows: `python mstool_server.py`.)
-
-Your browser opens at `http://localhost:8800`. Leave that window open while you work;
-Ctrl+C stops it. The first run may install a few Python libraries, which takes a minute.
-
-**Mac**: don't double-click `start_tool.command` unless you have run
-`xattr -dr com.apple.quarantine ~/Documents/Lab_Toolkit` first — recent macOS moves
-unsigned downloaded scripts to the Trash rather than just blocking them.
+Follow **[INSTALL.md](INSTALL.md)** (about 15 minutes the first time): download from GitHub,
+unpack into its own folder, make the start file double-clickable, double-click it. Your browser
+opens at `http://localhost:8800`. Leave the text window open while you work; **Quit** (top right)
+stops the tool. New versions announce themselves in a blue bar: click **Update now**.
 
 ---
 
@@ -50,30 +38,26 @@ in the meantime an `.mzML` made with msconvert still works.
 
 Open **Compound** and drop your files on the page. Each sample becomes a row.
 
-- **Mass (Da)** — optional. Leave it blank and you still get purity and a spectrum.
-  Fill it in and the tool checks found against calculated.
-- **Mode** — leave on auto. It picks peptide (deconvolute the charge envelope) over
-  2500 Da and small molecule (label adducts) below.
-- **Peak (min)** — which chromatographic peak the figure is about. Auto takes the
-  largest by area; the dropdown lists the others with their areas if auto picked wrong.
+- **Exact mass** and/or **MW** — optional. ChemDraw's *Exact Mass* (monoisotopic) and *Molecular
+  Weight* (average); a **Formula** fills both. Leave them blank and you still get purity and a
+  spectrum; fill one in and the tool compares found with calculated.
+- **Integrate** — the retention-time window for this sample only; blank uses the automatic choice.
 
-Press **Make figures**. Results appear as a table — click any row to see its figure,
-click a heading to sort. Anything that needs a look is listed first.
+Press **Make figures**. Results appear as a table (RT, purity, mass found, notes) — click a row
+to see its figure.
+
+If the automatic peak is not the one you mean (it only works reliably for very pure
+compounds), use **Select peak by hand**: drag across the peak on the TIC or a UV trace, add
+more peaks if there are several, then **Lock and next →**. A locked sample is kept as it is and
+is not redone by Make figures. **Back to automatic** and **Redo this sample** undo or rerun one.
 
 ### The sidebar, briefly
 
-**Main peak chosen from** is the one that matters. It decides *where* the main peak
-is, not what gets analysed — both traces are always used, UV for purity and MS for
-identity. Auto uses UV when the sample has it.
-
-**Lab journal detail** on gives you adduct assignments, satellite labels and impurity
-spectra. Off gives you a clean figure for a paper.
-
-**Advanced layout settings** has page size, margins, fonts and colours. Defaults are
-A4 portrait, 20 mm margins.
-
-Your settings are remembered in your browser. There's a reset button at the bottom of
-Advanced.
+**On the figure** switches panels on and off: the UV trace (and at which wavelength), the
+chromatogram (TIC), the method/instrument line, deconvolution, labels on other m/z peaks above a
+threshold, and *Lab journal: Δ to the main mass* (on for your notebook, off for a paper).
+**Advanced layout** has page size, margins, fonts and colours. Your settings are remembered in
+your browser; **Reset settings** puts them back.
 
 ---
 
@@ -84,16 +68,6 @@ Advanced.
   LabSolutions, since that comparison is the best test we have
 - Any sample that fails, with the file if you can share it
 - Wording that made you guess
-
-### One known judgement call
-
-Purity is counted **by peak height** by default, which reproduces what LabSolutions
-reports. Switching to **area** in UV settings counts broad, short peaks that height
-misses — on our test compound that is the difference between 98.8 % and 95.4 %. Area
-is arguably the more honest number; height is what your records already say. If you
-have a compound where the two differ a lot, we'd like to know.
-
----
 
 ## 5. The XIC tab
 
@@ -121,17 +95,23 @@ Worth knowing while testing:
 - In a series, the runs are ordered by the number in their name (F5 before F10);
   use the arrows if that is wrong.
 
-Kinetics is new in v1.23 (see the MANUAL): fill in the reaction, drop all time points of all
-conditions together, check the times and conditions, follow the reaction. PAMPA is still hidden.
+## 6. The other tabs
+
+**Kinetics** — fill in the reaction, drop all time points of all conditions together, check the
+times and conditions, follow the reaction. **BLI** — drop the Octet experiment folder.
+**GPC** — drop the WinGPC exports with the calibration. **Structure** — a 3D viewer for PDB,
+AlphaFold, Boltz or BindCraft structures, with figure looks, binder–target contacts and PNG
+export. Each tab has a **How this tab works** panel at the top. PAMPA is still hidden.
 
 ---
 
 ## Troubleshooting
 
 **"Port 8800 is already in use"** — it's already running; open
-`http://localhost:8800/` or close the other Terminal window.
+`http://localhost:8800/`, or stop the other copy with **Quit** in its page.
 
-**Page looks stale after an update** — reload with Cmd+Shift+R / Ctrl+F5.
+**Page looks stale** — reload with Cmd+Shift+R / Ctrl+F5. See also the troubleshooting table in
+INSTALL.md.
 
 **A file is refused** — see section 2. Send it to Mike.
 

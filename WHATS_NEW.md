@@ -1,3 +1,15 @@
+# v1.35 — installation guide
+
+Only documentation changed; the tool itself works exactly as in 1.34.
+
+- **INSTALL.md**: a step-by-step installation protocol for Windows and macOS — Python, download
+  from GitHub, unpack, make the start file double-clickable (Windows: *Unblock* the zip;
+  macOS: two Terminal lines before the first double-click), first start, updates, going back to the
+  previous version, and a troubleshooting table.
+- README, README_MAC, README_WINDOWS and TESTERS now point to it, describe the current Compound
+  controls and the newer tabs, and mention Quit and the update bar.
+- Runs on Python 3.9 or newer (checked), so the Python that comes with Apple's developer tools is enough.
+
 # v1.34 — updates itself from GitHub
 
 The tool now lives at **github.com/MikeFiliusPhD/Lab-Toolkit**. Download it there once

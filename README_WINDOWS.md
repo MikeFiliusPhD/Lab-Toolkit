@@ -7,57 +7,22 @@ ProteoWizard and R are only needed for the rare file the built-in reader refuses
 
 ---
 
-## 1. Install Python
+## 1–3. Install, start, update
 
-Most PCs don't have it. Get it from <https://www.python.org/downloads/windows/>.
+Follow **[INSTALL.md](INSTALL.md)**: install Python (tick **"Add python.exe to PATH"**; not the
+Microsoft Store version), download the ZIP from GitHub, **Unblock** it (right-click → Properties)
+*before* unpacking, unpack to `C:\Users\<you>\Lab-Toolkit` (not inside OneDrive), and double-click
+`3_start_tool.bat`. Updates install themselves from the blue bar at the top of the page.
 
-**During the installer, tick "Add python.exe to PATH" on the first screen.** If you
-miss it, nothing below works and you have to run the installer again.
-
-Do *not* install the "Python" from the Microsoft Store — it's a stub that looks
-installed and then refuses to run scripts. If you already did, uninstall it.
-
-Check it worked. Press `Win+R`, type `cmd`, Enter, then:
+From `cmd`, this always works too:
 
 ```
-py --version
-```
-
-You should see `Python 3.12` or similar. If you get "not recognized", PATH wasn't set.
-
-## 2. Install the tool
-
-Unzip the whole folder somewhere you can find it, e.g. `C:\Lab_Toolkit`. It should hold:
-
-```
-mstool_server.py
-ui.html
-lcms_fig.py
-raw_reader.py            (reads .lcd and .wiff - required)
-xic.py                   (the XIC tab)
-formula.py, charge.py, resolution.py, cdxml.py, kinetics.py, pampa.py
-2_make_figures.bat
-3_start_tool.bat
-fallback\               (msconvert / R route, only for refused files)
-```
-
-## 3. Run it
-
-Double-click **3_start_tool.bat**.
-
-Windows SmartScreen may say "Windows protected your PC" the first time —
-**More info → Run anyway**. It's a text file; you can open it in Notepad and read it.
-
-Or from `cmd`:
-
-```
-cd C:\Lab_Toolkit
+cd %USERPROFILE%\Lab-Toolkit
 py mstool_server.py
 ```
 
-Your browser opens at `http://localhost:8800`. Leave the black window open while you
-work; Ctrl+C stops it. The first run installs a few Python libraries, which takes a
-minute and prints a lot of text. That's normal.
+Leave the black window open while you work; stop with **Quit** in the page or Ctrl+C in the window.
+The first run installs a few Python libraries, which takes a minute and prints a lot of text.
 
 ---
 
@@ -108,14 +73,15 @@ py -m pip install numpy scipy matplotlib lxml
 ```
 
 **"Port 8800 is already in use"** — it's already running. Open
-`http://localhost:8800/`, or close the other black window. To find a stray one:
+`http://localhost:8800/`, or stop the other copy (**Quit** in its page, or close its black
+window). To find a stray one:
 ```
 netstat -ano | findstr :8800
 ```
 
 **A file is refused** — see section 4.
 
-**The page looks stale after an update** — reload with Ctrl+F5.
+**The page looks stale** — reload with Ctrl+F5. (After **Update now** the page reloads by itself.)
 
 **Uploads or figures feel slow** — the black window prints a timing line for every
 file: how fast it was received and how long it took to read. Send us that; it says

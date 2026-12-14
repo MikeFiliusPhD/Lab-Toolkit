@@ -3,20 +3,23 @@
 LC-MS, BLI, GPC and 3D-structure analysis, with figures, straight from the instrument's files.
 Runs on your own computer in the browser; your data never leaves it.
 
-## 0. Getting it, and keeping it up to date
+## 0. Installing and updating — start here
 
-1. On this page, click the green **Code** button → **Download ZIP**. Unzip it to a folder of your
-   own (not inside a synced OneDrive/iCloud folder that others edit).
-2. Start it: **Mac** double-click `start_tool.command` (the first time: right-click → Open);
-   **Windows** double-click `3_start_tool.bat`. The browser opens by itself. Python 3 is needed;
-   the start file installs the libraries it uses the first time.
-3. **Updates install themselves.** When a new version is out, a blue bar at the top of the tool
-   says so: click **Update now**. The tool downloads it from here, keeps the files it replaces in
-   `_previous_version/` (to go back), and restarts. Nothing to download by hand again.
-4. **Quit** (top right) stops the tool.
+**New user? Follow [INSTALL.md](INSTALL.md)** (Windows and macOS, about 15 minutes the first time).
+In short:
 
-Your working files (`_sessions/`) and anything else of your own in the folder are never touched
-by an update. Problems or wishes: tell Mike.
+1. **Download:** green **Code** button on this page → **Download ZIP**. No GitHub account needed.
+2. **Unpack** into a folder of its own, outside OneDrive/iCloud: `C:\Users\<you>\Lab-Toolkit` or `~/Lab-Toolkit`.
+3. **Make it double-clickable, once:** Windows: *Unblock* the zip before unpacking (Properties).
+   macOS: in Terminal, `xattr -dr com.apple.quarantine ~/Lab-Toolkit` and
+   `chmod +x ~/Lab-Toolkit/start_tool.command` — **before** the first double-click, or macOS may move
+   the start file to the Trash.
+4. **Start:** double-click `3_start_tool.bat` (Windows) or `start_tool.command` (macOS). The first
+   start installs the Python libraries it needs; then the browser opens. **Quit** is at the top right.
+5. **Updates install themselves:** when a new version is out, a blue bar offers **Update now**.
+
+Your working files (`_sessions/`) and anything of your own in the folder are never touched by an
+update. Problems or wishes: tell Mike.
 
 **Tools:** **Compound** — one sample, purity from UV and identity from MS, as a figure
 for the SI. **XIC** — extracted ion chromatograms for a list of compounds, in one run or
