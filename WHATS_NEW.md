@@ -1,3 +1,15 @@
+# v1.39 — wide windows on the LCMS-2020 read correctly
+
+**Compound**
+- **Fixed: a wide hand-picked window lost most charge states.** On a long window (e.g. 4.16–4.46
+  min) the noise on a quadrupole fills the m/z axis so densely that the peak finder merged tens of
+  m/z into one fake "peak". The real ions then fell under the cut-off: a 10.8 kDa protein was read
+  from 15+ to 17+ only, and a tail window found no series at all. Peaks are now never wider than
+  0.8 m/z. The same windows now read 6+ to 18+ and 11+ to 17+ (10816.6 Da both).
+- **Fixed: a dimer reading on noisy tails.** 2M at every even charge (21634 Da from 12+, 14+ …)
+  is now read as M at half the charge when most of its charges are even.
+- New test in `tests/check_ladder.py`: a protein inside dense quad noise.
+
 # v1.38 — pick peaks on the plot; one report per sample
 
 **Compound**

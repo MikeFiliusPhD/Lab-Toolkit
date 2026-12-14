@@ -34,6 +34,13 @@ for seed in range(3):
     rng = np.random.default_rng(seed)
     nz = [(float(m), float(h)) for m, h in zip(rng.uniform(400, 2000, 60), rng.uniform(5, 100, 60))]
     cases.append((f"random noise #{seed}: no heavy mass", spec([], nz), "noheavy"))
+# A long window on a quad: noise sticks every ~0.1 m/z across the whole range (summed over many
+# scans). Chaining them used to merge tens of m/z into one giant "peak" and hide the protein.
+rng = np.random.default_rng(3)
+dense = [(float(m), float(h)) for m, h in zip(np.arange(400, 2000, 0.1) + rng.uniform(-0.02, 0.02, 16000),
+                                              rng.uniform(0.2, 1.5, 16000))]
+prot = [(10816.3, z, h) for z, h in zip(range(6, 19), (30, 25, 25, 20, 30, 40, 60, 80, 150, 250, 400, 300, 50))]
+cases.append(("10.8 kDa protein in dense quad noise", spec(prot, dense), 10816.3))
 bad = 0
 for name, (mz, it), want in cases:
     M, zs = main_reading(mz, it)

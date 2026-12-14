@@ -1931,15 +1931,35 @@ ADDUCTS = [  # label, n·M, added mass, charge
 ]
 
 
-def cluster_sticks(mz, it, tol):
+def cluster_sticks(mz, it, tol, max_width=0.8):
+    """Merge centroid sticks closer than tol. A group is never wider than max_width m/z: on a
+    long window of a quad the noise sticks fill the m/z axis every ~0.1, and plain chaining then
+    joined tens of m/z into one "peak" (a 30 s window of a protein read 819.1 as its tallest ion,
+    burying the real charge states). A wider chain is split around its tallest sticks instead:
+    tallest first, each takes the sticks within 1.5 x tol of it."""
+    mz = np.asarray(mz, float); it = np.asarray(it, float)
     o = np.argsort(mz); mz, it = mz[o], it[o]
-    groups, cur = [], [0]
+    chains, cur = [], [0]
     for i in range(1, len(mz)):
         if mz[i] - mz[cur[-1]] <= tol:
             cur.append(i)
         else:
-            groups.append(cur); cur = [i]
-    groups.append(cur)
+            chains.append(cur); cur = [i]
+    chains.append(cur)
+    groups = []
+    for g in chains:
+        if mz[g[-1]] - mz[g[0]] <= max_width:
+            groups.append(g)
+            continue
+        g = np.array(g)
+        free = np.ones(len(g), bool)
+        for k in np.argsort(it[g])[::-1]:
+            if not free[k]:
+                continue
+            take = free & (np.abs(mz[g] - mz[g[k]]) <= 1.5 * tol)
+            free &= ~take
+            groups.append(sorted(g[take].tolist()))
+        groups.sort(key=lambda x: mz[x[0]])
     cm = np.array([(mz[g] * it[g]).sum() / max(it[g].sum(), 1e-12) for g in groups])
     ci = np.array([it[g].sum() for g in groups])
     return cm, ci
@@ -2951,6 +2971,15 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
         if cand is None:
             break
         mem = run_of(claim(cand[0], zall(cand[0])), cand[1])
+        # A dimer reading: 2M at every even charge explains the same ions as M at half the charge,
+        # plus a few chance odd ones, so it can out-count M (a protein tail read as 21634 Da from
+        # 12+, 14+ ... 36+). When most of its charges are even and M/2 stands as a series, take M/2.
+        while mem and cand[1] % 2 == 0:
+            zs_ = list(mem.values())
+            half = run_of(claim(cand[0] / 2, zall(cand[0] / 2)), cand[1] // 2)
+            if sum(z % 2 == 0 for z in zs_) < 0.75 * len(zs_) or not enough(half):
+                break
+            cand, mem = (cand[0] / 2, cand[1] // 2), half
         if not enough(mem):
             for j in mem:
                 left.discard(j)
