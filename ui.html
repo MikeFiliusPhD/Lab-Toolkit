@@ -380,6 +380,16 @@
   /* Compound: manual peak selection */
   .mtool{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:#FBFCFD}
   .mtool.locked{background:#F3F8F1;border-color:#B7D7B0}
+  .pngrid{display:grid;grid-template-columns:250px 1fr;gap:14px;align-items:start}
+  .pnctl{display:flex;flex-direction:column;gap:3px}
+  .pnctl .seg{padding:5px 6px;font-size:12px}
+  .pnseg{margin-bottom:5px}
+  .pnsize{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:4px}
+  .pnsize input{width:56px;padding:2px 4px}
+  .pnview{background:#E9EBEF;border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;
+    justify-content:center;align-items:center;min-height:200px}
+  .pnview img{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);max-width:100%}
+  .pnview.busy img{opacity:.5}
   /* band controls on the peak picker, and ✕ / + on the report preview */
   .bx{position:absolute;width:22px;height:22px;border-radius:50%;border:none;padding:0;font-size:14px;line-height:22px;
     color:#fff;cursor:pointer;transform:translate(-50%,-50%);box-shadow:0 1px 3px rgba(0,0,0,.3);z-index:3}
@@ -542,8 +552,42 @@
         <span class="small mono" id="prevcount"></span>
         <span class="grow"></span>
         <span class="small" id="prevsummary"></span>
+        <button id="pn_open" class="small" type="button" hidden title="A small figure for a paper: the chromatogram with the mass as an inset, at a size you set">Main-figure panel</button>
       </div>
       <div class="strip" id="strip"></div>
+      <div class="mtool" id="pn_card" hidden>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <b class="small">Main-figure panel</b>
+          <span class="small" style="color:var(--muted)" id="pn_name"></span>
+          <span class="grow"></span>
+          <span class="small" id="pn_files"></span>
+          <button id="pn_close" class="small" type="button">Close</button>
+        </div>
+        <div class="pngrid">
+          <div class="pnctl">
+            <div class="small">Trace</div>
+            <div class="segwrap pnseg" data-o="trace"><button class="seg" data-v="TIC" type="button">TIC</button><button class="seg" data-v="UV" type="button">UV</button></div>
+            <div class="small">Mass</div>
+            <div class="segwrap pnseg" data-o="layout"><button class="seg" data-v="inset" type="button">Inset</button><button class="seg" data-v="side" type="button">Side by side</button></div>
+            <div class="small">Time axis</div>
+            <div class="segwrap pnseg" data-o="time"><button class="seg" data-v="full" type="button">Whole run</button><button class="seg" data-v="zoom" type="button">Zoom on peak</button></div>
+            <div class="small">Mass axis</div>
+            <div class="segwrap pnseg" data-o="mass"><button class="seg" data-v="wide" type="button" title="Found mass ± 15 %: shows nothing is cut off">± 15 %</button><button class="seg" data-v="tight" type="button">Tight</button></div>
+            <label class="chk small" style="margin:6px 0"><input type="checkbox" id="pn_calc">calc. mass under the found mass</label>
+            <div class="pnsize">
+              <label class="small">Width <input type="number" id="pn_w" min="30" max="250" step="1"> mm</label>
+              <label class="small">Height <input type="number" id="pn_h" min="25" max="250" step="1"> mm</label>
+              <label class="small">Font <input type="number" id="pn_f" min="4" max="14" step="0.5"> pt</label>
+              <label class="small">Line <input type="number" id="pn_l" min="0.25" max="3" step="0.05"> pt</label>
+            </div>
+            <div class="small" id="pn_check" style="margin-top:6px"></div>
+            <div class="small" style="color:var(--muted);margin-top:6px">Exported at exactly this size: PDF and SVG with editable
+              text (Arial, fonts embedded), PNG at 600 dpi. The inset goes on the side of the run away from the peak.
+              Smaller labels (calc., inset numbers) never go under 5 pt.</div>
+          </div>
+          <div class="pnview"><img id="pn_img" alt="main-figure panel"></div>
+        </div>
+      </div>
       <div class="mtool" id="mtool">
         <div class="row" style="flex-wrap:wrap;gap:6px">
           <button id="m_pick" class="small" type="button">Select peak by hand</button>
@@ -1796,7 +1840,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.39 (2026-12-14)";
+const UI_VERSION = "1.40 (2026-12-14)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2054,6 +2098,23 @@ function merge(list){
 
 // ---------- table ----------
 function draw(){
+  // Rebuilding the table must not take the box being typed in away from the user (the formula
+  // check redraws 0.4 s after a keystroke): remember which box had focus, and its caret.
+  const fa = document.activeElement, keep = fa && fa.closest && fa.closest("#rows") && fa.dataset.k
+    ? {i:fa.dataset.i, k:fa.dataset.k, a:fa.selectionStart, b:fa.selectionEnd, v:fa.value} : null;
+  try{ drawRows(); }
+  finally{
+    if(keep){
+      const el = $("#rows").querySelector(`[data-i="${keep.i}"][data-k="${keep.k}"]`);
+      if(el){
+        if(el.value !== keep.v && el.type !== "checkbox") el.value = keep.v;   // what was typed wins
+        el.focus();
+        try{ if(keep.a != null) el.setSelectionRange(keep.a, keep.b); }catch(e){}
+      }
+    }
+  }
+}
+function drawRows(){
   $("#tablecard").hidden = !SAMPLES.length;
   const tb = $("#rows"); tb.innerHTML = "";
   const wls = new Set();
@@ -2199,8 +2260,10 @@ async function checkFormula(i){
     s.formula_note = r.note; s.formula_ok = r.ok;
     // the formula is the better number, so it supplies the masses from here on
     s.mass_mono = r.mono; s.mass_avg = r.avg;
-    if(r.ok !== false && r.mono && r.avg){      // the formula fills both columns
-      s.mass_exact = (+r.mono).toFixed(4); s.mass = (+r.avg).toFixed(2); }
+    if(r.ok !== false && r.mono && r.avg){      // the formula fills both columns (not the one being typed in)
+      const fa = document.activeElement, typing = fa && fa.dataset && fa.dataset.i == i ? fa.dataset.k : null;
+      if(typing !== "mass_exact") s.mass_exact = (+r.mono).toFixed(4);
+      if(typing !== "mass") s.mass = (+r.avg).toFixed(2); }
   }catch(err){
     s.formula_note = String(err).slice(0,120); s.formula_ok = false;
   }
@@ -2594,6 +2657,7 @@ function showPreview(){
   $("#previewcard").hidden = false;
   $("#preview").src = "/api/file"+q({name:png})+"&t="+Date.now();
   prevOverlay(r);
+  pnSync();
   const bits = [];
   if(r.uv_purity_pct!=null) bits.push(`purity ${r.uv_purity_pct} % at ${r.uv_wavelength_nm} nm`);
   if(r.mass_found_deconv!=null) bits.push(`${r.mass_found_deconv} Da`);
@@ -2623,6 +2687,76 @@ document.addEventListener("keydown", e => {
 });
 
 $("#download").onclick = () => { location.href = "/api/zip"+q(); };
+
+
+// ---------- Compound: main-figure panel (one finished sample, for a paper) ----------
+// The chromatogram (TIC by default, or UV) with the mass as an inset or beside it, at a size in mm.
+// Settings are remembered; every change redraws the panel (the server keeps the sample's data,
+// so nothing is reprocessed).
+const PN_DEF = {trace:"TIC", layout:"inset", time:"full", mass:"wide", show_calc:true,
+                width_mm:89, height_mm:55, font_pt:7, line_pt:0.75};   // Nature: 1 column, 5-7 pt, 0.25-1 pt
+let PN = (() => { try{ return {...PN_DEF, ...JSON.parse(localStorage.getItem("mstool.panel")||"{}")}; }catch(e){ return {...PN_DEF}; } })();
+let PN_T = null, PN_SEQ = 0, PN_NAME = null;
+const pnSave = () => { try{ localStorage.setItem("mstool.panel", JSON.stringify(PN)); }catch(e){} };
+// Nature's figure specification (research-figure-guide.nature.com): text 5-7 pt, lines 0.25-1 pt,
+// 89 mm (1 column), 120-136 mm (1.5), 183 mm (2 columns), at most 170 mm high. ACS: 1 column up to 84.7 mm.
+function pnCheck(){
+  const bad = [];
+  if(PN.font_pt > 7 || PN.font_pt < 5) bad.push(`text ${PN.font_pt} pt (5–7 pt)`);
+  if(PN.line_pt > 1 || PN.line_pt < 0.25) bad.push(`lines ${PN.line_pt} pt (0.25–1 pt)`);
+  if(PN.width_mm > 183) bad.push(`width ${PN.width_mm} mm (max 183 mm)`);
+  if(PN.height_mm > 170) bad.push(`height ${PN.height_mm} mm (max 170 mm)`);
+  $("#pn_check").innerHTML = bad.length
+    ? `<span style="color:var(--orange)">Outside Nature's limits: ${bad.join(", ")}</span>`
+    : `<span style="color:#2E7D32">✓ Nature's limits</span> <span style="color:var(--muted)">(text 5–7 pt, lines 0.25–1 pt; 1 column 89 mm, 2 columns 183 mm, max 170 mm high · ACS 1 column ≤ 84.7 mm)</span>`;
+}
+function pnFill(){
+  pnCheck();
+  document.querySelectorAll(".pnseg").forEach(w => w.querySelectorAll(".seg").forEach(b =>
+    b.classList.toggle("on", PN[w.dataset.o] === b.dataset.v)));
+  $("#pn_calc").checked = !!PN.show_calc;
+  $("#pn_w").value = PN.width_mm; $("#pn_h").value = PN.height_mm; $("#pn_f").value = PN.font_pt; $("#pn_l").value = PN.line_pt;
+}
+async function pnDraw(){
+  if(!PN_NAME) return;
+  const seq = ++PN_SEQ;
+  $(".pnview").classList.add("busy");
+  try{
+    const r = await api("panel", {name:PN_NAME, opts:PN});
+    if(seq !== PN_SEQ) return;                    // a newer change is on its way
+    const png = r.files.find(f => f.endsWith(".png"));
+    // shown at its real size on screen (96 px per inch), so the mm and pt are what you see
+    $("#pn_img").style.width = (PN.width_mm / 25.4 * 96) + "px";
+    $("#pn_img").src = "/api/file" + q({name:png}) + "&t=" + Date.now();
+    $("#pn_files").innerHTML = r.files.map(f => `<a href="/api/file${q({name:f})}" download>${esc(f.split(".").pop().toUpperCase())}</a>`).join(" · ");
+    const uvb = document.querySelector('.pnseg[data-o="trace"] [data-v="UV"]');
+    uvb.disabled = !r.info.has_uv; uvb.title = r.info.has_uv ? "" : "no UV in this run";
+  }catch(e){ if(seq === PN_SEQ) fail(e); }
+  finally{ if(seq === PN_SEQ) $(".pnview").classList.remove("busy"); }
+}
+const pnLater = () => { pnSave(); pnCheck(); clearTimeout(PN_T); PN_T = setTimeout(pnDraw, 350); };
+document.querySelectorAll(".pnseg").forEach(w => w.addEventListener("click", e => {
+  const b = e.target.closest(".seg"); if(!b || b.disabled) return;
+  PN[w.dataset.o] = b.dataset.v; pnFill(); pnLater();
+}));
+$("#pn_calc").onchange = () => { PN.show_calc = $("#pn_calc").checked; pnLater(); };
+[["pn_w","width_mm"],["pn_h","height_mm"],["pn_f","font_pt"],["pn_l","line_pt"]].forEach(([id, k]) =>
+  $("#"+id).addEventListener("input", () => { const v = parseFloat($("#"+id).value); if(isFinite(v) && v > 0){ PN[k] = v; pnLater(); } }));
+$("#pn_open").onclick = () => {
+  const r = RESULTS[PREV]; if(!r) return;
+  PN_NAME = r.name; $("#pn_name").textContent = r.name;
+  $("#pn_card").hidden = false; pnFill(); pnDraw();
+  $("#pn_card").scrollIntoView({behavior:"smooth", block:"nearest"});
+};
+$("#pn_close").onclick = () => { $("#pn_card").hidden = true; PN_NAME = null; };
+function pnSync(){                                 // called from showPreview
+  const r = RESULTS[PREV];
+  $("#pn_open").hidden = !(r && r.panel);
+  if(!$("#pn_card").hidden){
+    if(r && r.panel){ PN_NAME = r.name; $("#pn_name").textContent = r.name; pnDraw(); }   // also after a redo
+    else { $("#pn_card").hidden = true; PN_NAME = null; }
+  }
+}
 
 // ---------- Compound: choose the peak by hand, lock, next ----------
 // The figure stays the one the tool always made; what changes is who decides which

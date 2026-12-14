@@ -1,3 +1,21 @@
+# v1.40 — main-figure panel for papers; typing in the sample table
+
+**Compound**
+- **Main-figure panel.** Button *Main-figure panel* next to a sample's preview: a small figure for
+  a paper with the chromatogram (**TIC** by default, or **UV**) and the mass as an **inset** or
+  **side by side**. The inset goes on the side of the run away from the peak. Time axis: whole run
+  (default) or zoom on the peak. Mass axis: found mass **± 15 %** (default, shows nothing is cut
+  off) or tight. Found mass in bold on the peak, *calc.* small and grey under it (switchable).
+  Size in **mm**, font and line in **pt**, remembered; the default is Nature style: 89 × 55 mm
+  (one column), 7 pt text, 0.75 pt lines. Exported at exactly that size: PDF and SVG
+  with editable text, PNG at 600 dpi; also in the zip. For small molecules the inset is the m/z
+  spectrum around [M+H]+. Checked against Nature's figure specification: under the size boxes it
+  says whether text (5–7 pt), lines (0.25–1 pt), width (89 / 183 mm) and height (≤ 170 mm) are
+  within Nature's limits; the smaller labels never go under 5 pt or 0.25 pt.
+- **Fixed: typing in the sample table lost focus and characters.** The formula check redrew the
+  table 0.4 s after each keystroke. The box you type in now keeps focus and every character, and
+  the formula no longer overwrites the MW or exact mass while you are typing in it.
+
 # v1.39 — wide windows on the LCMS-2020 read correctly
 
 **Compound**

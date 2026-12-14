@@ -1167,6 +1167,7 @@ def zip_session(s: Session, which="fig"):
     root = {"xic": s.xic_out, "kin": s.kin_out, "bli": s.bli_out, "gpc": s.gpc_out}.get(which, s.out)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for dirpath, _d, files in os.walk(root):
+            _d[:] = [d for d in _d if d != L.PANEL_DIR]     # the main-figure panel's working data
             for f in files:
                 p = os.path.join(dirpath, f)
                 z.write(p, os.path.relpath(p, root))
@@ -1573,6 +1574,16 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/compound_traces":
                 with s.lock:
                     return self._json(compound_traces(s, payload))
+            if u.path == "/api/panel":
+                # Main-figure panel of one finished sample (TIC/UV with the mass as an inset)
+                with s.lock:
+                    name = os.path.basename(str(payload.get("name") or ""))
+                    npz = L.panel_path(s.out, name)
+                    if not name or not os.path.exists(npz):
+                        return self._json({"error": "no panel data for this sample: make its figure again"}, 404)
+                    opts = payload.get("opts") or {}
+                    paths, info = L.make_panel(npz, opts, os.path.join(s.out, name + "_main_panel"))
+                    return self._json(_jsonable({"files": [os.path.basename(p_) for p_ in paths], "info": info}))
             if u.path == "/api/render":
                 with s.lock:
                     # No wipe of the whole figures folder any more: a render now covers

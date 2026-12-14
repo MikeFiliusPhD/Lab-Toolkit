@@ -2634,6 +2634,11 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
                                  for j in i["ions"]]} for i in res["impurities"]],
     }
     summary.update(uv_summary(uv))
+    summary["panel"] = save_panel_data(
+        cfg["output"]["dir"], tag, run, trace, proc["trace"], uv, pk, "mz", mz, it,
+        found=M, calc=mono, calc_label="exact" if mono else None,
+        ion_mz=mh[1] if mh else (M + PROTON if M else None),
+        calc_ion_mz=mh[3] if (mh and mono) else None)
     print(f"   -> small molecule: M = {M:.3f} Da; ions: " +
           ", ".join(f"{strip(h[0])} {h[1]:.2f}" for h in ions) +
           (f"; UV purity {summary['uv_purity_pct']} %" if "uv_purity_pct" in summary else ""))
@@ -2843,6 +2848,11 @@ def process_sample(sample: dict, cfg: dict, deltas) -> list[dict]:
             write_csv(base + "_deconvoluted.csv", ["mass_Da", "intensity"], [m[sel], s[sel]])
             with open(base + "_summary.json", "w") as f:
                 json.dump(summary, f, indent=2)
+        mono_ = sample.get("mass_mono") if k == 0 else None
+        summary["panel"] = save_panel_data(
+            cfg["output"]["dir"], tag, run, trace, proc["trace"], uv if k == 0 else None, pk, "mass", mz, it,
+            found=cen, zs=zs, calc=(calc_avg if (calc_avg and k == 0) else mono_),
+            calc_label="MW" if (calc_avg and k == 0) else ("exact" if mono_ else None))
         results.append(summary)
     return results
 
@@ -3257,6 +3267,11 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
     base = os.path.join(cfg["output"]["dir"], name)
     figs, boxes = make_figure_multi(name, run, rows, uv, cfg, base, read_meta_txt(path),
                                     x_range=sample.get("x_range"), panels=sample.get("window_panels"))
+    w0 = rows[0]
+    panel_ok = bool(w0.get("main")) and save_panel_data(
+        cfg["output"]["dir"], name, run, run.bpc if proc["trace"].upper() == "BPC" else run.tic, proc["trace"],
+        uv, peaks[0], "mass", w0["mz"], w0["int"], found=w0.get("found"), zs=w0.get("zs"),
+        calc=calc[0] if calc else None, calc_label=calc[1] if calc else None)
     out = []
     for k, w in enumerate(rows):
         cm = w.get("calc")
@@ -3271,10 +3286,174 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
                     "mass_calc_avg": sample.get("mass_avg") if k == 0 else None,
                     "mass_calc_mono": sample.get("mass_mono") if k == 0 else None,
                     "delta_da": None if d is None else round(d, 2), "peak": k + 1,
-                    "figures": figs, **({"panel_boxes": boxes, "pages": max(b["page"] for b in boxes)}
+                    "figures": figs, **({"panel": panel_ok} if k == 0 else {}), **({"panel_boxes": boxes, "pages": max(b["page"] for b in boxes)}
                                         if (k == 0 and boxes) else {}),
                     **(uv_summary(uv) if (uv and k == 0) else {})})
     return out
+
+
+# ----------------------------------------------------------------------------- main-figure panel
+# One small figure for a paper from one finished sample: the chromatogram (TIC or UV) with the
+# mass as an inset (or side by side), at a size set in mm. Its data are kept at render time in
+# <output>/_panel_data/<name>.npz, so the panel never redoes the sample; only the mass axis of a
+# protein is deconvoluted again, over a wider range (found ± 20 %) than the report shows.
+PANEL_DIR = "_panel_data"
+PANEL_DEFAULTS = {"trace": "TIC", "layout": "inset", "time": "full", "mass": "wide", "show_calc": True,
+                  "width_mm": 89.0, "height_mm": 55.0, "font_pt": 7.0, "line_pt": 0.75}
+
+
+def save_panel_data(out_dir, name, run, trace, trace_name, uv, pk, kind, mz, it,
+                    found=None, zs=None, calc=None, calc_label=None, ion_mz=None, calc_ion_mz=None):
+    """kind "mass": a protein or peptide (deconvoluted from zs around found);
+    kind "mz": a small molecule (its m/z spectrum around ion_mz, the [M+H]+)."""
+    try:
+        d = os.path.join(out_dir, PANEL_DIR)
+        os.makedirs(d, exist_ok=True)
+        arr = dict(rt=np.asarray(run.rt, float), trace=np.asarray(trace, float), trace_name=str(trace_name),
+                   rt_lo=float(run.rt[pk.lo]), rt_hi=float(run.rt[pk.hi]), rt_apex=float(run.rt[pk.apex]),
+                   kind=kind, mz=np.asarray(mz, float), it=np.asarray(it, float), profile=bool(run.profile),
+                   found=np.nan if found is None else float(found),
+                   zs=np.asarray(zs or [], int), calc=np.nan if not calc else float(calc),
+                   calc_label=str(calc_label or ""),
+                   ion_mz=np.nan if ion_mz is None else float(ion_mz),
+                   calc_ion_mz=np.nan if calc_ion_mz is None else float(calc_ion_mz))
+        if uv:
+            arr.update(uv_t=np.asarray(uv["t"], float), uv_y=np.asarray(uv["y"], float),
+                       uv_base=np.asarray(uv["baseline"], float), uv_wl=str(uv["wl"]))
+        np.savez_compressed(os.path.join(d, f"{name}.npz"), **arr)
+        return True
+    except Exception as e:                       # the report must never fail because of this
+        print(f"   (main-figure panel data not saved: {e})")
+        return False
+
+
+def panel_path(out_dir, name):
+    return os.path.join(out_dir, PANEL_DIR, f"{name}.npz")
+
+
+def make_panel(npz, opts, out_base, font=None):
+    """Draw the main-figure panel. opts: see PANEL_DEFAULTS. Writes out_base.pdf/.svg/.png
+    (600 dpi) at exactly width x height mm; returns (paths, info)."""
+    o = dict(PANEL_DEFAULTS); o.update({k: v for k, v in (opts or {}).items() if v is not None})
+    W = float(np.clip(float(o["width_mm"]), 30, 250)); H = float(np.clip(float(o["height_mm"]), 25, 250))
+    fs = float(np.clip(float(o["font_pt"]), 5, 14)); lw = float(np.clip(float(o["line_pt"]), 0.25, 3))
+    fs_small = min(fs, max(5.0, 0.8 * fs))       # calc. label; never under 5 pt (Nature's minimum)
+    fs_tick = min(fs, max(5.0, 0.9 * fs))        # inset tick labels
+    lw_ax = max(0.25, 0.8 * lw)                  # axes and ticks; never under 0.25 pt
+    D = np.load(npz, allow_pickle=False)
+    g = lambda k: D[k] if k in D.files else None
+    sc = lambda k: (None if g(k) is None or not np.isfinite(float(g(k))) else float(g(k)))
+    kind = str(g("kind")); found, calc = sc("found"), sc("calc")
+    rt_lo, rt_hi, apex = float(g("rt_lo")), float(g("rt_hi")), float(g("rt_apex"))
+    has_uv = g("uv_t") is not None
+    use_uv = o["trace"].upper() == "UV" and has_uv
+
+    # ---- chromatogram
+    if use_uv:
+        t, y = g("uv_t"), g("uv_y") - g("uv_base")
+        ylab = f"A$_{{{g('uv_wl')}}}$ (%)" if str(g("uv_wl")).isdigit() else f"UV {g('uv_wl')} (%)"
+    else:
+        t, y = g("rt"), g("trace")
+        ylab = f"{g('trace_name')} (%)" if str(g("trace_name")) in ("TIC", "BPC") else "Rel. intensity (%)"
+    if o["time"] == "zoom":
+        half = max(1.5 * (rt_hi - rt_lo), 0.3)
+        x0, x1 = max(float(t.min()), apex - half), min(float(t.max()), apex + half)
+    else:
+        x0, x1 = float(t.min()), float(t.max())
+    inr = (t >= x0) & (t <= x1)
+    top = float(y[inr].max()) if inr.any() and y[inr].max() > 0 else 1.0
+    y = 100 * y / top
+
+    # ---- mass trace
+    if kind == "mass" and found:
+        zs = [int(z) for z in g("zs")]
+        prof = bool(g("profile"))
+        span = 0.15 * found if o["mass"] == "wide" else max(30.0, 0.02 * found)
+        if len(zs) >= 2:
+            xx, yy = to_dense(g("mz"), g("it"), prof)
+            mx, my = deconvolute(xx, yy, zs, found, span * 1.25, 0.05 if prof else 0.1, 0.6 if prof else 0.0,
+                                 cov_thr_rel=0.01 if prof else 0.03, cov_full=0.5 if prof else 0.8)
+        else:                                    # one charge state: the peak on a mass axis
+            z = zs[0] if zs else 1
+            xx, yy = to_dense(g("mz"), g("it"), prof)
+            mx, my = z * (xx - PROTON), yy
+        mlo, mhi = found - span, found + span
+        mlab, peak_x = "Mass (Da)", found
+        flab = f"{found:.1f}"
+        clab = f"calc. {calc:.1f}" if calc else None
+    else:
+        ion = sc("ion_mz") or (found + PROTON if found else None)
+        mx, my = g("mz"), g("it")
+        if ion is None:
+            ion = float(mx[np.argmax(my)])
+        span = 0.15 * ion if o["mass"] == "wide" else max(3.0, 0.01 * ion)
+        mlo, mhi = ion - span, ion + span
+        mlab, peak_x = "$m/z$", ion
+        dec = 4 if bool(g("profile")) else 1
+        flab = f"{ion:.{dec}f}"
+        ci = sc("calc_ion_mz")
+        clab = f"calc. {ci:.{dec}f}" if ci else None
+    sel = (mx >= mlo) & (mx <= mhi)
+    mx, my = mx[sel], my[sel]
+    mtop = float(my.max()) if len(my) and my.max() > 0 else 1.0
+    my = 100 * my / mtop
+
+    # ---- draw
+    rc = {"font.family": "sans-serif", "font.sans-serif": font or ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
+          "font.size": fs, "axes.linewidth": lw_ax, "axes.spines.top": False, "axes.spines.right": False,
+          "xtick.major.width": lw_ax, "ytick.major.width": lw_ax,
+          "xtick.major.size": fs * 0.35, "ytick.major.size": fs * 0.35, "xtick.major.pad": fs * 0.25,
+          "ytick.major.pad": fs * 0.25, "xtick.direction": "out", "ytick.direction": "out",
+          "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none", "axes.labelpad": fs * 0.3}
+    paths, info = [], {}
+    with plt.rc_context(rc):
+        fig = plt.figure(figsize=(W / 25.4, H / 25.4))
+        # margins in points, from the font size, so a small panel keeps its labels on the page
+        wpt, hpt = W / 25.4 * 72, H / 25.4 * 72
+        L_, B_, T_, R_ = 3.6 * fs / wpt, 3.3 * fs / hpt, 0.9 * fs / hpt, 1.2 * fs / wpt
+        aw, ah = 1 - L_ - R_, 1 - B_ - T_
+        if o["layout"] == "side":
+            gs = fig.add_gridspec(1, 2, width_ratios=[1.5, 1], wspace=0.22,
+                                  left=L_, right=1 - R_, bottom=B_, top=1 - T_)
+            ax = fig.add_subplot(gs[0]); axm = fig.add_subplot(gs[1])
+        else:
+            ax = fig.add_axes([L_, B_, aw, ah])
+            axm = None
+        ax.plot(t[inr], y[inr], color="black", lw=lw)
+        ax.set_xlim(x0, x1); ax.set_ylim(-3, 108)
+        ax.set_xlabel("Retention time (min)"); ax.set_ylabel(ylab)
+        ax.set_yticks([0, 50, 100])
+        if axm is None:
+            # the inset sits on the side of the run away from the peak, in the upper part
+            right = (apex - x0) < 0.5 * (x1 - x0)
+            ax_w, ax_h = 0.40, 0.46
+            bx = L_ + aw * (0.57 if right else 0.05)
+            axm = fig.add_axes([bx, B_ + ah * 0.46, aw * ax_w, ah * ax_h])
+            info["inset_side"] = "right" if right else "left"
+            axm.patch.set_alpha(0)
+        axm.plot(mx, my, color="black", lw=max(0.25, 0.9 * lw))
+        axm.set_xlim(mlo, mhi); axm.set_ylim(0, 128)
+        axm.spines["left"].set_visible(False); axm.set_yticks([])
+        axm.set_xlabel(mlab, labelpad=fs * 0.15)
+        axm.xaxis.set_major_locator(plt.MaxNLocator(3))
+        axm.tick_params(axis="x", labelsize=fs_tick)
+        # found mass bold on the peak; calc. small and grey right under it (between it and the peak)
+        show_c = bool(clab) and bool(o.get("show_calc", True))
+        if show_c:
+            axm.annotate(clab, (peak_x, 101), xytext=(0, 1), textcoords="offset points", ha="center",
+                         va="bottom", fontsize=fs_small, color="#6B7280")
+        axm.annotate(flab, (peak_x, 101), xytext=(0, 1 + (fs_small * 1.2 if show_c else 0)),
+                     textcoords="offset points", ha="center", va="bottom", fontweight="bold", fontsize=fs)
+        axm.set_ylim(0, 112 + (fs * 4 if show_c else fs * 2))
+        info.update(found=found, kind=kind, x_range=[x0, x1], mass_range=[mlo, mhi], uv=use_uv,
+                    has_uv=has_uv)
+        for ext in ("pdf", "svg", "png"):
+            p = f"{out_base}.{ext}"
+            fig.savefig(p, dpi=600 if ext == "png" else 72)
+            paths.append(p)
+        plt.close(fig)
+    return paths, info
+
 
 def load_config(path):
     if tomllib is None:

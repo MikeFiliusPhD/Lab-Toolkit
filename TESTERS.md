@@ -60,6 +60,10 @@ top right of a spectrum or mass panel leaves it out and the other fills that row
 **+ spectrum** puts it back. The results table has one row per sample, with the extra peaks
 listed in it.
 
+**Main-figure panel** (button next to the preview): the TIC or UV with the deconvoluted mass
+as an inset or beside it, for a paper. Set width and height in mm, font and line in pt; download
+PDF, SVG or PNG (600 dpi) at exactly that size.
+
 ### The sidebar, briefly
 
 **On the figure** switches panels on and off: the UV trace (and at which wavelength), the
