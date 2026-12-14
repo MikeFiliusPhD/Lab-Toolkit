@@ -1,3 +1,12 @@
+# v1.43 — main figure for small molecules
+
+**Compound**
+- **Main figure of a small molecule** (no deconvolution): the inset is the m/z spectrum around
+  the [M+H]⁺ ion, with the same three round ticks. On the LCMS-2020 the ions are drawn as sticks
+  (they were joined into a zigzag line); QTOF data stays a profile. The found m/z is bold
+  (1 decimal on the LCMS-2020, 4 on the QTOF), and under it, small and grey, which ion it is and
+  the calc. m/z: *[M+H]⁺, calc. 501.2*. With calc. switched off the ion name stays.
+
 # v1.42 — one action bar above the figure; updates show up sooner
 
 **Compound**

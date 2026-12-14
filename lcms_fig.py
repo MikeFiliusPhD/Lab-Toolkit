@@ -2638,7 +2638,7 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
         cfg["output"]["dir"], tag, run, trace, proc["trace"], uv, pk, "mz", mz, it,
         found=M, calc=mono, calc_label="exact" if mono else None,
         ion_mz=mh[1] if mh else (M + PROTON if M else None),
-        calc_ion_mz=mh[3] if (mh and mono) else None)
+        calc_ion_mz=mh[3] if (mh and mono) else None, ion_label=mh[0] if mh else None)
     print(f"   -> small molecule: M = {M:.3f} Da; ions: " +
           ", ".join(f"{strip(h[0])} {h[1]:.2f}" for h in ions) +
           (f"; UV purity {summary['uv_purity_pct']} %" if "uv_purity_pct" in summary else ""))
@@ -3303,7 +3303,8 @@ PANEL_DEFAULTS = {"trace": "TIC", "layout": "inset", "time": "full", "mass": "wi
 
 
 def save_panel_data(out_dir, name, run, trace, trace_name, uv, pk, kind, mz, it,
-                    found=None, zs=None, calc=None, calc_label=None, ion_mz=None, calc_ion_mz=None):
+                    found=None, zs=None, calc=None, calc_label=None, ion_mz=None, calc_ion_mz=None,
+                    ion_label=None):
     """kind "mass": a protein or peptide (deconvoluted from zs around found);
     kind "mz": a small molecule (its m/z spectrum around ion_mz, the [M+H]+)."""
     try:
@@ -3316,7 +3317,8 @@ def save_panel_data(out_dir, name, run, trace, trace_name, uv, pk, kind, mz, it,
                    zs=np.asarray(zs or [], int), calc=np.nan if not calc else float(calc),
                    calc_label=str(calc_label or ""),
                    ion_mz=np.nan if ion_mz is None else float(ion_mz),
-                   calc_ion_mz=np.nan if calc_ion_mz is None else float(calc_ion_mz))
+                   calc_ion_mz=np.nan if calc_ion_mz is None else float(calc_ion_mz),
+                   ion_label=str(ion_label or ""))
         if uv:
             arr.update(uv_t=np.asarray(uv["t"], float), uv_y=np.asarray(uv["y"], float),
                        uv_base=np.asarray(uv["baseline"], float), uv_wl=str(uv["wl"]))
@@ -3329,6 +3331,19 @@ def save_panel_data(out_dir, name, run, trace, trace_name, uv, pk, kind, mz, it,
 
 def panel_path(out_dir, name):
     return os.path.join(out_dir, PANEL_DIR, f"{name}.npz")
+
+
+def _plain_ion(t):
+    """[M+H]$^+$ -> one mathtext run in the regular font, so the + sits right against the bracket
+    (a mixed run leaves a gap; Unicode superscript + is missing from Arial)."""
+    if "$" not in t:
+        return t
+    body = t.replace("$", "")
+    i = body.rfind("]")
+    inner, tail = (body[:i + 1], body[i + 1:]) if i >= 0 else (body, "")
+    inner = inner.replace("+", "{+}").replace("-", "{-}")      # no operator spacing in [M+H]
+    tail = tail.replace("^+", "^{+}").replace("^-", "^{-}")
+    return r"$\mathregular{" + (inner + tail).replace(" ", r"\ ") + "}$"
 
 
 def _range(a, b):
@@ -3438,7 +3453,9 @@ def make_panel(npz, opts, out_base, font=None):
         dec = 4 if bool(g("profile")) else 1
         flab = f"{ion:.{dec}f}"
         ci = sc("calc_ion_mz")
-        clab = f"calc. {ci:.{dec}f}" if ci else None
+        # which ion this is ([M+H]+, [M+Na]+ ...) goes with the calc. line, small and grey
+        ionl = _plain_ion(str(g("ion_label")) if g("ion_label") is not None else "")
+        clab = ", ".join(x for x in (ionl, f"calc. {ci:.{dec}f}" if ci else "") if x) or None
     sel = (mx >= mlo) & (mx <= mhi)
     mx, my = mx[sel], my[sel]
     mtop = float(my.max()) if len(my) and my.max() > 0 else 1.0
@@ -3477,7 +3494,12 @@ def make_panel(npz, opts, out_base, font=None):
             axm = fig.add_axes([bx, B_ + ah * 0.46, aw * ax_w, ah * ax_h])
             info["inset_side"] = "right" if right else "left"
             axm.patch.set_alpha(0)
-        axm.plot(mx, my, color="black", lw=max(0.25, 0.9 * lw))
+        if kind == "mz" and not bool(g("profile")):
+            # centroid m/z data are sticks: drawn as a line they zigzag from one ion to the next
+            axm.vlines(mx, 0, my, color="black", lw=max(0.25, 0.9 * lw))
+            axm.axhline(0, color="black", lw=max(0.25, 0.9 * lw))
+        else:
+            axm.plot(mx, my, color="black", lw=max(0.25, 0.9 * lw))
         axm.set_xlim(mlo, mhi); axm.set_ylim(0, 128)
         axm.spines["left"].set_visible(False); axm.set_yticks([])
         axm.set_xlabel(mlab, labelpad=fs * 0.15)
@@ -3487,7 +3509,11 @@ def make_panel(npz, opts, out_base, font=None):
                              for v in mticks])
         axm.tick_params(axis="x", labelsize=fs_tick)
         # found mass bold on the peak; calc. small and grey right under it (between it and the peak)
-        show_c = bool(clab) and bool(o.get("show_calc", True))
+        if kind == "mz" and clab and not o.get("show_calc", True):
+            clab = _plain_ion(str(g("ion_label")) if g("ion_label") is not None else "") or None
+            show_c = bool(clab)
+        else:
+            show_c = bool(clab) and bool(o.get("show_calc", True))
         if show_c:
             axm.annotate(clab, (peak_x, 101), xytext=(0, 1), textcoords="offset points", ha="center",
                          va="bottom", fontsize=fs_small, color="#6B7280")
