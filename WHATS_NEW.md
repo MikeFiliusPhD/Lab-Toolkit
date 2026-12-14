@@ -1,3 +1,13 @@
+# v1.41 — main figure: typed ranges, round mass ticks, easier to find
+
+**Compound**
+- **The button is now 📄 Make main figure**, blue, at the right of the Preview line.
+- **Time axis: Whole run or From – to** (type the minutes). *Zoom on peak* is gone.
+- **Mass axis: three round numbers, the middle one next to the peak** (10816 Da: 10000, 11000,
+  12000 at ± 15 %; 10600, 10800, 11000 when tight). The axis is centred on the middle tick and
+  still shows at least ± 15 % around the peak. New: **From – to** to type the mass range yourself;
+  it starts from what is shown and is not carried over to the next sample.
+
 # v1.40 — main-figure panel for papers; typing in the sample table
 
 **Compound**

@@ -3331,6 +3331,47 @@ def panel_path(out_dir, name):
     return os.path.join(out_dir, PANEL_DIR, f"{name}.npz")
 
 
+def _range(a, b):
+    """A typed from-to pair, or None."""
+    try:
+        a, b = float(a), float(b)
+    except (TypeError, ValueError):
+        return None
+    if not (np.isfinite(a) and np.isfinite(b)) or a == b:
+        return None
+    return (min(a, b), max(a, b))
+
+
+def mass_axis(peak, span, typed=None):
+    """Limits and three round ticks for the mass axis, the middle tick next to the peak.
+
+    The step is the largest 1-2-2.5-5 x 10^k that still leaves the outer ticks inside the range
+    (10816 Da at +/-15 %: 10000, 11000, 12000). The middle tick is the round number nearest the
+    peak, and the range is centred on that tick, widened where needed so the peak keeps at least
+    `span` on both sides (nothing cut off). A typed range is kept as typed; its ticks follow the
+    same rule inside it."""
+    def nice_steps(limit):
+        k = np.floor(np.log10(max(limit, 1e-9)))
+        # whole numbers only: 2.5 x 10^k only from 25 up (25, 250, 2500), never 2.5 or 0.25
+        cands = [m * 10 ** e for e in (k - 1, k) for m in (1, 2, 2.5, 5) if not (m == 2.5 and e < 1)]
+        ok = [c for c in cands if c <= limit]
+        return max(ok) if ok else 10 ** (k - 1)
+    if typed:
+        lo, hi = typed
+        step = nice_steps((hi - lo) * 0.42)
+        c = round(peak / step) * step
+        c = min(max(c, lo + step), hi - step)          # keep all three inside
+        c = round(c / step) * step
+        ticks = [c - step, c, c + step]
+        ticks = [v for v in ticks if lo <= v <= hi] or [c]
+        return lo, hi, ticks
+    step = nice_steps(span)                           # outer ticks near the ends: labels never crowd
+    c = round(peak / step) * step
+    half = span + abs(peak - c)                       # centred on the tick, peak never cut off
+    half = max(half, step * 1.08)
+    return c - half, c + half, [c - step, c, c + step]
+
+
 def make_panel(npz, opts, out_base, font=None):
     """Draw the main-figure panel. opts: see PANEL_DEFAULTS. Writes out_base.pdf/.svg/.png
     (600 dpi) at exactly width x height mm; returns (paths, info)."""
@@ -3355,11 +3396,12 @@ def make_panel(npz, opts, out_base, font=None):
     else:
         t, y = g("rt"), g("trace")
         ylab = f"{g('trace_name')} (%)" if str(g("trace_name")) in ("TIC", "BPC") else "Rel. intensity (%)"
-    if o["time"] == "zoom":
-        half = max(1.5 * (rt_hi - rt_lo), 0.3)
-        x0, x1 = max(float(t.min()), apex - half), min(float(t.max()), apex + half)
-    else:
-        x0, x1 = float(t.min()), float(t.max())
+    x0, x1 = float(t.min()), float(t.max())
+    rng = _range(o.get("t_from"), o.get("t_to"))
+    if o["time"] == "range" and rng:            # typed by the user: from-to in min
+        x0, x1 = max(x0, rng[0]), min(x1, rng[1])
+        if x1 <= x0:
+            x0, x1 = float(t.min()), float(t.max())
     inr = (t >= x0) & (t <= x1)
     top = float(y[inr].max()) if inr.any() and y[inr].max() > 0 else 1.0
     y = 100 * y / top
@@ -3369,15 +3411,18 @@ def make_panel(npz, opts, out_base, font=None):
         zs = [int(z) for z in g("zs")]
         prof = bool(g("profile"))
         span = 0.15 * found if o["mass"] == "wide" else max(30.0, 0.02 * found)
+        mrng = _range(o.get("m_from"), o.get("m_to")) if o["mass"] == "range" else None
+        if mrng:
+            span = max(abs(mrng[0] - found), abs(mrng[1] - found))
         if len(zs) >= 2:
             xx, yy = to_dense(g("mz"), g("it"), prof)
-            mx, my = deconvolute(xx, yy, zs, found, span * 1.25, 0.05 if prof else 0.1, 0.6 if prof else 0.0,
+            mx, my = deconvolute(xx, yy, zs, found, span * 1.6, 0.05 if prof else 0.1, 0.6 if prof else 0.0,
                                  cov_thr_rel=0.01 if prof else 0.03, cov_full=0.5 if prof else 0.8)
         else:                                    # one charge state: the peak on a mass axis
             z = zs[0] if zs else 1
             xx, yy = to_dense(g("mz"), g("it"), prof)
             mx, my = z * (xx - PROTON), yy
-        mlo, mhi = found - span, found + span
+        mlo, mhi, mticks = mass_axis(found, span, mrng)
         mlab, peak_x = "Mass (Da)", found
         flab = f"{found:.1f}"
         clab = f"calc. {calc:.1f}" if calc else None
@@ -3387,7 +3432,8 @@ def make_panel(npz, opts, out_base, font=None):
         if ion is None:
             ion = float(mx[np.argmax(my)])
         span = 0.15 * ion if o["mass"] == "wide" else max(3.0, 0.01 * ion)
-        mlo, mhi = ion - span, ion + span
+        mrng = _range(o.get("m_from"), o.get("m_to")) if o["mass"] == "range" else None
+        mlo, mhi, mticks = mass_axis(ion, span, mrng)
         mlab, peak_x = "$m/z$", ion
         dec = 4 if bool(g("profile")) else 1
         flab = f"{ion:.{dec}f}"
@@ -3435,7 +3481,10 @@ def make_panel(npz, opts, out_base, font=None):
         axm.set_xlim(mlo, mhi); axm.set_ylim(0, 128)
         axm.spines["left"].set_visible(False); axm.set_yticks([])
         axm.set_xlabel(mlab, labelpad=fs * 0.15)
-        axm.xaxis.set_major_locator(plt.MaxNLocator(3))
+        axm.set_xticks(mticks)
+        stp = mticks[1] - mticks[0] if len(mticks) > 1 else 1
+        axm.set_xticklabels([f"{v:.0f}" if stp >= 1 else f"{v:.{max(1, -int(np.floor(np.log10(stp))))}f}"
+                             for v in mticks])
         axm.tick_params(axis="x", labelsize=fs_tick)
         # found mass bold on the peak; calc. small and grey right under it (between it and the peak)
         show_c = bool(clab) and bool(o.get("show_calc", True))

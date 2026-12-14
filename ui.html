@@ -384,6 +384,9 @@
   .pnctl{display:flex;flex-direction:column;gap:3px}
   .pnctl .seg{padding:5px 6px;font-size:12px}
   .pnseg{margin-bottom:5px}
+  .pnrange{margin:-1px 0 6px;font-size:12px}
+  .pnrange input{width:72px;padding:2px 4px}
+
   .pnsize{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:4px}
   .pnsize input{width:56px;padding:2px 4px}
   .pnview{background:#E9EBEF;border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;
@@ -552,7 +555,7 @@
         <span class="small mono" id="prevcount"></span>
         <span class="grow"></span>
         <span class="small" id="prevsummary"></span>
-        <button id="pn_open" class="small" type="button" hidden title="A small figure for a paper: the chromatogram with the mass as an inset, at a size you set">Main-figure panel</button>
+        <button id="pn_open" class="primary small" type="button" hidden title="A small figure for a paper: the TIC or UV with the mass as an inset, at Nature size (89 mm, 7 pt), as PDF/SVG/PNG">📄 Make main figure</button>
       </div>
       <div class="strip" id="strip"></div>
       <div class="mtool" id="pn_card" hidden>
@@ -570,9 +573,11 @@
             <div class="small">Mass</div>
             <div class="segwrap pnseg" data-o="layout"><button class="seg" data-v="inset" type="button">Inset</button><button class="seg" data-v="side" type="button">Side by side</button></div>
             <div class="small">Time axis</div>
-            <div class="segwrap pnseg" data-o="time"><button class="seg" data-v="full" type="button">Whole run</button><button class="seg" data-v="zoom" type="button">Zoom on peak</button></div>
-            <div class="small">Mass axis</div>
-            <div class="segwrap pnseg" data-o="mass"><button class="seg" data-v="wide" type="button" title="Found mass ± 15 %: shows nothing is cut off">± 15 %</button><button class="seg" data-v="tight" type="button">Tight</button></div>
+            <div class="segwrap pnseg" data-o="time"><button class="seg" data-v="full" type="button">Whole run</button><button class="seg" data-v="range" type="button">From – to</button></div>
+            <div class="pnrange" id="pn_trange" hidden><input type="number" id="pn_t0" step="0.1" aria-label="time from (min)"> – <input type="number" id="pn_t1" step="0.1" aria-label="time to (min)"> min</div>
+            <div class="small">Mass axis <span style="color:var(--muted)">(3 round numbers, the middle one at the peak)</span></div>
+            <div class="segwrap pnseg" data-o="mass"><button class="seg" data-v="wide" type="button" title="Found mass ± 15 %: shows nothing is cut off">± 15 %</button><button class="seg" data-v="tight" type="button">Tight</button><button class="seg" data-v="range" type="button">From – to</button></div>
+            <div class="pnrange" id="pn_mrange" hidden><input type="number" id="pn_m0" aria-label="mass from"> – <input type="number" id="pn_m1" aria-label="mass to"> <span id="pn_munit">Da</span></div>
             <label class="chk small" style="margin:6px 0"><input type="checkbox" id="pn_calc">calc. mass under the found mass</label>
             <div class="pnsize">
               <label class="small">Width <input type="number" id="pn_w" min="30" max="250" step="1"> mm</label>
@@ -1840,7 +1845,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.40 (2026-12-14)";
+const UI_VERSION = "1.41 (2026-12-14)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2696,7 +2701,9 @@ $("#download").onclick = () => { location.href = "/api/zip"+q(); };
 const PN_DEF = {trace:"TIC", layout:"inset", time:"full", mass:"wide", show_calc:true,
                 width_mm:89, height_mm:55, font_pt:7, line_pt:0.75};   // Nature: 1 column, 5-7 pt, 0.25-1 pt
 let PN = (() => { try{ return {...PN_DEF, ...JSON.parse(localStorage.getItem("mstool.panel")||"{}")}; }catch(e){ return {...PN_DEF}; } })();
-let PN_T = null, PN_SEQ = 0, PN_NAME = null;
+let PN_T = null, PN_SEQ = 0, PN_NAME = null, PN_INFO = null;
+if(PN.time === "zoom") PN.time = "full";            // 1.40's "Zoom on peak" became a typed range
+if(PN.mass === "range") PN.mass = "wide";           // a typed mass range belongs to one compound, not to the next
 const pnSave = () => { try{ localStorage.setItem("mstool.panel", JSON.stringify(PN)); }catch(e){} };
 // Nature's figure specification (research-figure-guide.nature.com): text 5-7 pt, lines 0.25-1 pt,
 // 89 mm (1 column), 120-136 mm (1.5), 183 mm (2 columns), at most 170 mm high. ACS: 1 column up to 84.7 mm.
@@ -2715,6 +2722,9 @@ function pnFill(){
   document.querySelectorAll(".pnseg").forEach(w => w.querySelectorAll(".seg").forEach(b =>
     b.classList.toggle("on", PN[w.dataset.o] === b.dataset.v)));
   $("#pn_calc").checked = !!PN.show_calc;
+  $("#pn_trange").hidden = PN.time !== "range"; $("#pn_mrange").hidden = PN.mass !== "range";
+  $("#pn_t0").value = PN.t_from ?? ""; $("#pn_t1").value = PN.t_to ?? "";
+  $("#pn_m0").value = PN.m_from ?? ""; $("#pn_m1").value = PN.m_to ?? "";
   $("#pn_w").value = PN.width_mm; $("#pn_h").value = PN.height_mm; $("#pn_f").value = PN.font_pt; $("#pn_l").value = PN.line_pt;
 }
 async function pnDraw(){
@@ -2724,6 +2734,7 @@ async function pnDraw(){
   try{
     const r = await api("panel", {name:PN_NAME, opts:PN});
     if(seq !== PN_SEQ) return;                    // a newer change is on its way
+    PN_INFO = r.info; $("#pn_munit").innerHTML = r.info.kind === "mz" ? "<i>m/z</i>" : "Da";
     const png = r.files.find(f => f.endsWith(".png"));
     // shown at its real size on screen (96 px per inch), so the mm and pt are what you see
     $("#pn_img").style.width = (PN.width_mm / 25.4 * 96) + "px";
@@ -2737,8 +2748,16 @@ async function pnDraw(){
 const pnLater = () => { pnSave(); pnCheck(); clearTimeout(PN_T); PN_T = setTimeout(pnDraw, 350); };
 document.querySelectorAll(".pnseg").forEach(w => w.addEventListener("click", e => {
   const b = e.target.closest(".seg"); if(!b || b.disabled) return;
-  PN[w.dataset.o] = b.dataset.v; pnFill(); pnLater();
+  PN[w.dataset.o] = b.dataset.v;
+  const I = PN_INFO || {};
+  if(w.dataset.o === "time" && b.dataset.v === "range" && I.x_range && !(PN.t_from < PN.t_to)){
+    PN.t_from = +I.x_range[0].toFixed(1); PN.t_to = +I.x_range[1].toFixed(1); }
+  if(w.dataset.o === "mass" && b.dataset.v === "range" && I.mass_range){
+    PN.m_from = Math.round(I.mass_range[0]); PN.m_to = Math.round(I.mass_range[1]); }
+  pnFill(); pnLater();
 }));
+[["pn_t0","t_from"],["pn_t1","t_to"],["pn_m0","m_from"],["pn_m1","m_to"]].forEach(([id, k]) =>
+  $("#"+id).addEventListener("input", () => { const v = parseFloat($("#"+id).value); if(isFinite(v)){ PN[k] = v; pnLater(); } }));
 $("#pn_calc").onchange = () => { PN.show_calc = $("#pn_calc").checked; pnLater(); };
 [["pn_w","width_mm"],["pn_h","height_mm"],["pn_f","font_pt"],["pn_l","line_pt"]].forEach(([id, k]) =>
   $("#"+id).addEventListener("input", () => { const v = parseFloat($("#"+id).value); if(isFinite(v) && v > 0){ PN[k] = v; pnLater(); } }));
@@ -2753,7 +2772,8 @@ function pnSync(){                                 // called from showPreview
   const r = RESULTS[PREV];
   $("#pn_open").hidden = !(r && r.panel);
   if(!$("#pn_card").hidden){
-    if(r && r.panel){ PN_NAME = r.name; $("#pn_name").textContent = r.name; pnDraw(); }   // also after a redo
+    if(r && r.panel){ if(PN_NAME !== r.name && PN.mass === "range"){ PN.mass = "wide"; pnFill(); }
+      PN_NAME = r.name; $("#pn_name").textContent = r.name; pnDraw(); }   // also after a redo
     else { $("#pn_card").hidden = true; PN_NAME = null; }
   }
 }
