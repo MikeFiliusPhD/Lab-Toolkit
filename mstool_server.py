@@ -1248,10 +1248,12 @@ class Handler(BaseHTTPRequestHandler):
                                "can_quit": self._is_local(),
                                "lcms_fig": getattr(L, "__file__", "?")})
         if u.path == "/api/update_check":
-            # Is there a newer version on GitHub? Asked once per page load; cached 30 min.
-            if time.time() - UPDATE_CACHE["t"] > 1800 or q.get("fresh"):
+            # Is there a newer version on GitHub? Asked once per page load; cached 5 min.
+            # 5 min: GitHub's own cache is 5 min too, so a release shows up within ~10 min of a reload
+            if time.time() - UPDATE_CACHE["t"] > 300 or q.get("fresh"):
                 UPDATE_CACHE.update(t=time.time(), result=UPD.check(VERSION))
             r = dict(UPDATE_CACHE["result"])
+            r["checked_at"] = UPDATE_CACHE["t"]
             r["can_update"] = self._is_local()
             r["git_clone"] = os.path.isdir(os.path.join(HERE, ".git"))
             return self._json(r)

@@ -1,3 +1,15 @@
+# v1.42 — one action bar above the figure; updates show up sooner
+
+**Compound**
+- **All actions in one bar right above the figure:** ✋ *Select peak by hand* and 📄 *Make main
+  figure* (blue, left), what is going on with this sample (middle), the report's own files
+  (*Report: PNG · PDF*) and *Lock and next →* / *Unlock* (right). Each tool opens under the bar;
+  one at a time, and pressing its button again closes it (an open tool's button turns white).
+
+**Updates**
+- The tool now asks GitHub again after 5 minutes instead of 30, and clicking **✓ latest version**
+  checks right away. Hovering over it shows when it really last checked.
+
 # v1.41 — main figure: typed ranges, round mass ticks, easier to find
 
 **Compound**
