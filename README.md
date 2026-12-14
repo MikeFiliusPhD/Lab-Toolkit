@@ -25,7 +25,9 @@ update. Problems or wishes: tell Mike.
 for the SI. **XIC** — extracted ion chromatograms for a list of compounds, in one run or
 across a series of runs, with the area of each. **Kinetics** — conversion over time under one or more conditions. **BLI** — Octet
 biolayer interferometry: kinetics, single-concentration screens and competition (IC50),
-read from the experiment folder. (PAMPA is parked; see below.)
+read from the experiment folder. **GPC** — WinGPC exports normalised to the internal
+standard, with dispersity and relative amounts. **Structure** — a 3D viewer (Mol*) for PDB,
+AlphaFold, Boltz and BindCraft structures: figure looks, binder–target contacts, superposition, PNG.
 
 ## 1. Data in
 
@@ -160,63 +162,10 @@ one-click "leave it out". Left-out runs stay on the figures as open circles.
 Not in this version: rate constants (first or second order), untargeted search for new
 masses, reading the scheme from ChemDraw.
 
-## PAMPA quantification  *(parked in v1.20 — open with `?all=1`)*
-
-The **PAMPA** tab is a separate job from figure making: it takes a folder of mzML
-wells and reports each acceptor as a percentage of the control.
-
-**Naming.** A role is read from the end of the filename as a letter plus a replicate
-number — `C1` control, `A1` acceptor, `D1` donor, `B1` blank:
-
-```
-PAMPA3_S1_C1.mzML      control / reference  (the 100 % anchor)
-PAMPA3_S1_A1.mzML      acceptor, replicate 1
-PAMPA3_S1_D1.mzML      donor     (optional, gives a mass balance)
-PAMPA3_S1_B1.mzML      blank     (optional, subtracted from everything)
-```
-
-The digit is required. A bare `_D` is ambiguous — donor, or duplicate? — so it is
-left unassigned rather than guessed at, and you set it in the table. Everything is
-editable there regardless of how the files are named; the rule only saves typing.
-
-**What it measures.** You give the neutral mass and tick the adducts to sum. The
-analyte peak is found *and sized* in the control using the same peak finder the
-figures use — fitted baseline, edges walked out to the neighbouring valleys — and
-that same window is then integrated in every well. Anchoring to the control is what
-makes the replicates comparable: a well with almost no compound must not be allowed
-to find its own noise maximum.
-
-**You get a figure too**: every well's extracted ion chromatogram on one axis with
-the integrated window shaded, and the bar chart below it. That is how you check the
-window is on the peak and that the acceptors have real signal rather than noise. The TIC area is reported in
-a parallel column because some labs integrate that instead.
-
-**They are not the same measurement.** The TIC includes everything that eluted. When
-the analyte is a small part of the chromatogram, the TIC mostly tracks matrix and
-gradient — and it will look *more* reproducible than the real measurement while being
-wrong, because matrix is nearly identical in every well. The tool flags it when the
-two disagree by more than a factor of two. On the test set they gave 4 % and 44 %.
-
-**Papp** (optional) needs donor and acceptor volumes, membrane area and incubation
-time, and uses the standard equation with the equilibrium correction:
-
-```
-Papp = -ln(1 - C_A/C_eq) · V_D·V_A / ((V_D + V_A)·A·t)      C_eq = C_D0·V_D/(V_D + V_A)
-```
-
-It returns nothing, with a warning, when the acceptor is at or past equilibrium —
-at that point the experiment cannot tell you a rate.
-
-Results come back as a table, a bar chart and `pampa_results.csv`. The first run
-reads every file in full (about 30 s per 350 MB QTOF file); results are cached, so
-changing roles, the window or the Papp numbers afterwards is instant.
-
 ## Known limits
 
 - Monoisotopic mass isn't determined yet. The QTOF data is isotope-resolved, so an averagine fit is possible for v2.
 - Impurity analysis is for small molecules; for peptides the satellites in the deconvoluted spectrum
   already cover co-eluting species (per-impurity deconvolution is a possible next step).
 - No UV for SCIEX data (the X500R has no UV detector).
-- PAMPA still expects mzML files; it moves onto the raw reader and the XIC engine when it is
-  un-parked.
 - Labels are placed automatically and dropped if there's no room (noted in the log and kept in the summary). Fine-tune in Illustrator or Inkscape if needed; PDF and SVG text stays editable.
