@@ -611,6 +611,10 @@
             <div class="segwrap pnseg" data-o="trace"><button class="seg" data-v="TIC" type="button">TIC</button><button class="seg" data-v="UV" type="button">UV</button></div>
             <div class="small">Mass</div>
             <div class="segwrap pnseg" data-o="layout"><button class="seg" data-v="inset" type="button">Inset</button><button class="seg" data-v="side" type="button">Side by side</button></div>
+            <div id="pn_viewrow">
+              <div class="small">Mass panel</div>
+              <div class="segwrap pnseg" data-o="mass_view"><button class="seg" data-v="deconv" type="button">Deconvoluted</button><button class="seg" data-v="mz" type="button" title="The charge envelope itself, each ion marked +z, the mass on top: for when the deconvolution is not what you want to show">m/z spectrum</button></div>
+            </div>
             <div class="small">Time axis</div>
             <div class="segwrap pnseg" data-o="time"><button class="seg" data-v="full" type="button">Whole run</button><button class="seg" data-v="range" type="button">From – to</button></div>
             <div class="pnrange" id="pn_trange" hidden><input type="number" id="pn_t0" step="0.1" aria-label="time from (min)"> – <input type="number" id="pn_t1" step="0.1" aria-label="time to (min)"> min</div>
@@ -1851,7 +1855,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.43 (2026-12-14)";
+const UI_VERSION = "1.44 (2026-12-15)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2706,12 +2710,13 @@ $("#download").onclick = () => { location.href = "/api/zip"+q(); };
 // The chromatogram (TIC by default, or UV) with the mass as an inset or beside it, at a size in mm.
 // Settings are remembered; every change redraws the panel (the server keeps the sample's data,
 // so nothing is reprocessed).
-const PN_DEF = {trace:"TIC", layout:"inset", time:"full", mass:"wide", show_calc:true,
+const PN_DEF = {trace:"TIC", layout:"inset", mass_view:"deconv", time:"full", mass:"wide", show_calc:true,
                 width_mm:89, height_mm:55, font_pt:7, line_pt:0.75};   // Nature: 1 column, 5-7 pt, 0.25-1 pt
 let PN = (() => { try{ return {...PN_DEF, ...JSON.parse(localStorage.getItem("mstool.panel")||"{}")}; }catch(e){ return {...PN_DEF}; } })();
 let PN_T = null, PN_SEQ = 0, PN_NAME = null, PN_INFO = null;
 if(PN.time === "zoom") PN.time = "full";            // 1.40's "Zoom on peak" became a typed range
 if(PN.mass === "range") PN.mass = "wide";           // a typed mass range belongs to one compound, not to the next
+PN.mass_view = "deconv";                            // so does the choice to show the m/z spectrum
 const pnSave = () => { try{ localStorage.setItem("mstool.panel", JSON.stringify(PN)); }catch(e){} };
 // Nature's figure specification (research-figure-guide.nature.com): text 5-7 pt, lines 0.25-1 pt,
 // 89 mm (1 column), 120-136 mm (1.5), 183 mm (2 columns), at most 170 mm high. ACS: 1 column up to 84.7 mm.
@@ -2742,7 +2747,10 @@ async function pnDraw(){
   try{
     const r = await api("panel", {name:PN_NAME, opts:PN});
     if(seq !== PN_SEQ) return;                    // a newer change is on its way
-    PN_INFO = r.info; $("#pn_munit").innerHTML = r.info.kind === "mz" ? "<i>m/z</i>" : "Da";
+    PN_INFO = r.info; $("#pn_munit").innerHTML = (r.info.kind === "mz" || r.info.mass_view === "mz") ? "<i>m/z</i>" : "Da";
+    $("#pn_viewrow").hidden = !r.info.can_mz;          // small molecules are an m/z spectrum already
+    // ± 15 % and Tight are about the deconvoluted mass; the m/z view spans the whole envelope
+    document.querySelectorAll('.pnseg[data-o="mass"] [data-v="wide"], .pnseg[data-o="mass"] [data-v="tight"]').forEach(b => b.disabled = r.info.mass_view === "mz");
     const png = r.files.find(f => f.endsWith(".png"));
     // shown at its real size on screen (96 px per inch), so the mm and pt are what you see
     $("#pn_img").style.width = (PN.width_mm / 25.4 * 96) + "px";
@@ -2757,6 +2765,7 @@ const pnLater = () => { pnSave(); pnCheck(); clearTimeout(PN_T); PN_T = setTimeo
 document.querySelectorAll(".pnseg").forEach(w => w.addEventListener("click", e => {
   const b = e.target.closest(".seg"); if(!b || b.disabled) return;
   PN[w.dataset.o] = b.dataset.v;
+  if(w.dataset.o === "mass_view"){ PN.mass = "wide"; }
   const I = PN_INFO || {};
   if(w.dataset.o === "time" && b.dataset.v === "range" && I.x_range && !(PN.t_from < PN.t_to)){
     PN.t_from = +I.x_range[0].toFixed(1); PN.t_to = +I.x_range[1].toFixed(1); }
@@ -2783,7 +2792,7 @@ function pnSync(){                                 // called from showPreview
   const r = RESULTS[PREV];
   $("#pn_open").hidden = !(r && r.panel);
   if(!$("#pn_card").hidden){
-    if(r && r.panel){ if(PN_NAME !== r.name && PN.mass === "range"){ PN.mass = "wide"; pnFill(); }
+    if(r && r.panel){ if(PN_NAME !== r.name && (PN.mass === "range" || PN.mass_view === "mz")){ PN.mass = "wide"; PN.mass_view = "deconv"; pnFill(); }
       PN_NAME = r.name; $("#pn_name").textContent = r.name; pnDraw(); }   // also after a redo
     else pnClose();
   }

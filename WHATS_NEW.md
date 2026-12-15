@@ -1,3 +1,14 @@
+# v1.44 — main figure: m/z spectrum instead of the deconvolution
+
+**Compound**
+- **Mass panel: Deconvoluted or m/z spectrum.** For a protein or peptide the main figure can now
+  show the charge envelope itself instead of the deconvoluted mass: each ion marked with its charge
+  in red (+16, +12 …; the tallest first, none overlapping), the mass found in bold top right with
+  *calc.* under it. Useful when the deconvolution is not what you want to show. Small molecules
+  are an m/z spectrum already, so the choice only appears for deconvoluted samples. It resets to
+  *Deconvoluted* when you move to another sample.
+- A typed mass range now always gets three round ticks (e.g. 1000 · 1250 · 1500).
+
 # v1.43 — main figure for small molecules
 
 **Compound**

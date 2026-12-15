@@ -3373,13 +3373,15 @@ def mass_axis(peak, span, typed=None):
         return max(ok) if ok else 10 ** (k - 1)
     if typed:
         lo, hi = typed
-        step = nice_steps((hi - lo) * 0.42)
-        c = round(peak / step) * step
-        c = min(max(c, lo + step), hi - step)          # keep all three inside
-        c = round(c / step) * step
-        ticks = [c - step, c, c + step]
-        ticks = [v for v in ticks if lo <= v <= hi] or [c]
-        return lo, hi, ticks
+        # the largest whole step for which three ticks fit inside, the middle one nearest the peak
+        step = nice_steps((hi - lo) * 0.5)
+        for _ in range(12):
+            cs = [k * step for k in range(int(np.ceil((lo + step) / step)), int(np.floor((hi - step) / step)) + 1)]
+            if cs:
+                c = min(cs, key=lambda v: abs(v - peak))
+                return lo, hi, [c - step, c, c + step]
+            step = nice_steps(step * 0.99)
+        return lo, hi, [round(0.5 * (lo + hi))]
     step = nice_steps(span)                           # outer ticks near the ends: labels never crowd
     c = round(peak / step) * step
     half = span + abs(peak - c)                       # centred on the tick, peak never cut off
@@ -3422,7 +3424,33 @@ def make_panel(npz, opts, out_base, font=None):
     y = 100 * y / top
 
     # ---- mass trace
-    if kind == "mass" and found:
+    zs_all = [int(z) for z in g("zs")] if g("zs") is not None else []
+    can_mz = kind == "mass" and bool(found) and len(zs_all) >= 1
+    env = can_mz and o.get("mass_view") == "mz"
+    charges = []                                 # (m/z, "+z") labels of the envelope view
+    if env:
+        # the m/z spectrum itself, for when the deconvolution is not what you want to show:
+        # the whole charge envelope, each ion marked with its charge, the mass on top
+        ions = [(found + z * PROTON) / z for z in zs_all]
+        mx, my = g("mz"), g("it")
+        lo, hi = min(ions), max(ions)
+        pad = max(0.08 * (hi - lo), 0.04 * hi, 10.0)
+        rng_ = _range(o.get("m_from"), o.get("m_to")) if o["mass"] == "range" else None
+        if rng_:
+            mlo, mhi, mticks = mass_axis(0.5 * sum(rng_), None, rng_)
+        else:
+            # three round ticks a wide step apart (500 · 1000 · 1500), the axis widened to hold them
+            lo, hi = max(float(mx.min()), lo - pad), min(float(mx.max()), hi + pad)
+            stp = [v for v in (2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1) if v <= 0.6 * (hi - lo)][0]
+            c = round(0.5 * (lo + hi) / stp) * stp
+            mticks = [c - stp, c, c + stp]
+            edge = 0.06 * (hi - lo)
+            mlo, mhi = min(lo, c - stp - edge), max(hi, c + stp + edge)
+        charges = [(m, z) for m, z in zip(ions, zs_all) if mlo <= m <= mhi]
+        mlab, peak_x = "$m/z$", None
+        flab = f"{found:.1f}"
+        clab = f"calc. {calc:.1f}" if calc else None
+    elif kind == "mass" and found:
         zs = [int(z) for z in g("zs")]
         prof = bool(g("profile"))
         span = 0.15 * found if o["mass"] == "wide" else max(30.0, 0.02 * found)
@@ -3494,7 +3522,7 @@ def make_panel(npz, opts, out_base, font=None):
             axm = fig.add_axes([bx, B_ + ah * 0.46, aw * ax_w, ah * ax_h])
             info["inset_side"] = "right" if right else "left"
             axm.patch.set_alpha(0)
-        if kind == "mz" and not bool(g("profile")):
+        if (kind == "mz" or env) and not bool(g("profile")):
             # centroid m/z data are sticks: drawn as a line they zigzag from one ion to the next
             axm.vlines(mx, 0, my, color="black", lw=max(0.25, 0.9 * lw))
             axm.axhline(0, color="black", lw=max(0.25, 0.9 * lw))
@@ -3508,19 +3536,47 @@ def make_panel(npz, opts, out_base, font=None):
         axm.set_xticklabels([f"{v:.0f}" if stp >= 1 else f"{v:.{max(1, -int(np.floor(np.log10(stp))))}f}"
                              for v in mticks])
         axm.tick_params(axis="x", labelsize=fs_tick)
+        if env:
+            # each ion of the series: red bold +z just above it (the report's paper style);
+            # a label that would overlap the one before it is left out
+            w_pt = axm.get_position().width * W / 25.4 * 72
+            cand = []
+            for m, z in charges:
+                near = (mx > m - 1.5) & (mx < m + 1.5)
+                h = float(my[near].max()) if near.any() else 0.0
+                if h >= 3:
+                    cand.append((h, m, z))
+            placed = []                          # tallest ions first; skip a label that would touch one
+            for h, m, z in sorted(cand, reverse=True):
+                xpt = (m - mlo) / (mhi - mlo) * w_pt
+                if any(abs(xpt - q) < fs_small * 2.0 for q in placed):
+                    continue
+                placed.append(xpt)
+                axm.annotate(f"+{z}", (m, h), xytext=(0, 1), textcoords="offset points", ha="center",
+                             va="bottom", fontsize=fs_small, fontweight="bold", color="#D62728")
+            show_c = bool(clab) and bool(o.get("show_calc", True))
+            # the mass found from this envelope, top right, with calc. under it
+            axm.text(1.0, 1.0, flab + " Da", transform=axm.transAxes, ha="right", va="top",
+                     fontweight="bold", fontsize=fs)
+            if show_c:
+                axm.annotate(clab, (1.0, 1.0), xycoords="axes fraction", xytext=(0, -fs * 1.25),
+                             textcoords="offset points", ha="right", va="top", fontsize=fs_small, color="#6B7280")
+            axm.set_ylim(0, 112 + (fs * 4 if show_c else fs * 2))
         # found mass bold on the peak; calc. small and grey right under it (between it and the peak)
-        if kind == "mz" and clab and not o.get("show_calc", True):
+        elif kind == "mz" and clab and not o.get("show_calc", True):
             clab = _plain_ion(str(g("ion_label")) if g("ion_label") is not None else "") or None
             show_c = bool(clab)
         else:
             show_c = bool(clab) and bool(o.get("show_calc", True))
-        if show_c:
+        if show_c and not env:
             axm.annotate(clab, (peak_x, 101), xytext=(0, 1), textcoords="offset points", ha="center",
                          va="bottom", fontsize=fs_small, color="#6B7280")
-        axm.annotate(flab, (peak_x, 101), xytext=(0, 1 + (fs_small * 1.2 if show_c else 0)),
-                     textcoords="offset points", ha="center", va="bottom", fontweight="bold", fontsize=fs)
-        axm.set_ylim(0, 112 + (fs * 4 if show_c else fs * 2))
-        info.update(found=found, kind=kind, x_range=[x0, x1], mass_range=[mlo, mhi], uv=use_uv,
+        if not env:
+            axm.annotate(flab, (peak_x, 101), xytext=(0, 1 + (fs_small * 1.2 if show_c else 0)),
+                         textcoords="offset points", ha="center", va="bottom", fontweight="bold", fontsize=fs)
+        if not env:
+            axm.set_ylim(0, 112 + (fs * 4 if show_c else fs * 2))
+        info.update(found=found, kind=kind, can_mz=can_mz, mass_view="mz" if env else "deconv", x_range=[x0, x1], mass_range=[mlo, mhi], uv=use_uv,
                     has_uv=has_uv)
         for ext in ("pdf", "svg", "png"):
             p = f"{out_base}.{ext}"
