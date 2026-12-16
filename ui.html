@@ -1782,7 +1782,7 @@
       <div class="row"><button id="sv-reset" type="button" title="Whole structure in view, nothing cut off">Reset view</button></div>
       <label class="chk"><input type="checkbox" id="sv-seq" checked>Sequence panel</label>
       <label class="chk"><input type="checkbox" id="sv-advanced">Mol* advanced panels</label>
-      <div class="small">Left-drag rotates, right-drag (or Ctrl + drag) moves, scroll zooms, Shift + scroll clips. Click selects a residue, Shift + click adds more, click on empty space clears.</div>
+      <div class="small">Left-drag rotates, right-drag (or Ctrl + drag) moves, scroll zooms, Shift + scroll clips. Click selects a residue, Shift + click adds more; a right click or a click on empty space clears.</div>
     </div>
   </aside>
 
@@ -1937,7 +1937,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.45 (2026-12-15)";
+const UI_VERSION = "1.46 (2026-12-16)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }

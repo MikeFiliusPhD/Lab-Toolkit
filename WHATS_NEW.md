@@ -1,3 +1,12 @@
+# v1.46 — Structure: clearing the selection works
+
+**Structure**
+- **Fixed: something always looked selected.** After *Make group*, *Clear selection* or a click on
+  empty space the selection was emptied, but its green marking stayed on the structure and in the
+  sequence. Now the green goes with it.
+- **Right click clears the selection** (in the 3D view and in the sequence). It used to select the
+  residue under the mouse. Right-drag still moves the structure.
+
 # v1.45 — groups by clicking in Structure; "How this tab works" for Compound
 
 **Structure**

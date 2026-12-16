@@ -393,15 +393,19 @@ function atomLoci(loc) { return StructureElement.Loci(loc.structure, [{ unit: lo
 // Clicking empty space clears. Mol*'s sequence panel selects through the same manager.
 function onClick(e) {
   if (!S.measure.on) {
-    const L = e.current.loci, sel = S.plugin.managers.structure.selection;
-    if (!StructureElement.Loci.is(L)) { if (e.button === 1 && !(e.modifiers && e.modifiers.shift)) sel.clear(); return; }
+    // lociSelects changes the selection AND its green marking together (the selection manager
+    // alone left the green on screen after a clear, so something always looked selected)
+    const L = e.current.loci, LS = S.plugin.managers.interactivity.lociSelects;
+    // only the left button selects; a right click (without dragging) clears the selection
+    if (e.button !== 1) { if (e.button === 2) clearSelection(); return; }
+    if (!StructureElement.Loci.is(L)) { if (e.button === 1 && !(e.modifiers && e.modifiers.shift)) clearSelection(); return; }
     const res = StructureElement.Loci.extendToWholeResidues(L);
     if (e.modifiers && e.modifiers.shift) {
-      const cur = sel.getLoci(res.structure);           // Shift + click on a selected residue takes it out again
+      const cur = S.plugin.managers.structure.selection.getLoci(res.structure);   // Shift + click on a selected residue takes it out
       const on = StructureElement.Loci.is(cur) && StructureElement.Loci.areIntersecting(cur, res);
-      sel.fromLoci(on ? 'remove' : 'add', res);
+      if (on) LS.deselect({ loci: res }); else LS.select({ loci: res });
     }
-    else sel.fromLoci('set', res);
+    else LS.selectOnly({ loci: res });
     return;
   }
   const loci = e.current.loci; if (!StructureElement.Loci.is(loci)) return;
@@ -417,6 +421,7 @@ function onClick(e) {
 }
 async function clearMeasure() { const b = S.plugin.build(); for (const it of S.measure.items) if (it.ref && S.plugin.state.data.cells.has(it.ref)) b.delete(it.ref); await b.commit(); S.measure.items = []; S.measure.picks = []; }
 
+function clearSelection() { S.plugin.managers.interactivity.lociSelects.deselectAll(); }
 // residues selected per structure, as "A:10-12, A:25" text
 function selectionText(st) {
   const data = structData(st); const L = S.plugin.managers.structure.selection.getLoci(data);
@@ -594,12 +599,12 @@ function bind() {
       if (act === 'stvis') { st.visible = !st.visible; setSubtreeVisibility(S.plugin.state.data, st.dataRef, !st.visible); setTimeout(() => S.plugin.managers.camera.reset(), 50); return render(); }
       return run('Removing…', async () => { if (S.structs[0] === st) { await clearInterface(); S.iface.on = false; S.iface.confirmed = false; }
         await S.plugin.build().delete(st.dataRef).commit(); S.structs = S.structs.filter(x => x !== st); }); }
-    if (act === 'selclear') { S.plugin.managers.structure.selection.clear(); return; }
+    if (act === 'selclear') { clearSelection(); return; }
     if (act === 'selzoom' || act === 'mkgrp') { const st = S.structs.find(x => x.id === +el.dataset.s); if (!st) return;
       if (act === 'selzoom') return zoomToSelection(st);
       const { text } = selectionText(st); const nm = (ROOT.querySelector(`.selname[data-s="${st.id}"]`) || {}).value;
       return run('Making group…', async () => { await addHandlePart(st, text, (nm || '').trim() || `Group ${st.parts.filter(p => p.role === 'handle').length + 1}`, { noZoom: true });
-        S.plugin.managers.structure.selection.clear(); }); }
+        clearSelection(); }); }
     const [st, part] = find(el);
     if (act === 'rep') { part.reps[el.dataset.k] = !part.reps[el.dataset.k]; return run(el.dataset.k === 'surface' ? 'Computing surface…' : 'Updating…', () => syncPart(st, part)); }
     if (act === 'lab') { part.labels = !part.labels; return run('Updating…', () => syncPart(st, part)); }
@@ -648,7 +653,7 @@ function bind() {
   $('#sv-ifR').addEventListener('change', e => { S.iface.r = +e.target.value; ifUpd(); });
   $('#sv-ifLab').addEventListener('change', e => { S.iface.labels = e.target.checked; ifUpd(); });
   $('#sv-ifFocus').addEventListener('click', focusInterface);
-  $('#sv-mOn').addEventListener('click', () => { S.measure.on = !S.measure.on; S.measure.picks = []; if (S.measure.on) S.plugin.managers.structure.selection.clear(); render(); });
+  $('#sv-mOn').addEventListener('click', () => { S.measure.on = !S.measure.on; S.measure.picks = []; if (S.measure.on) clearSelection(); render(); });
   $('#sv-mClear').addEventListener('click', () => run('Clearing…', clearMeasure));
   $('#sv-supRef').addEventListener('change', fillSupChains); $('#sv-supMov').addEventListener('change', fillSupChains);
   $('#sv-supGo').addEventListener('click', () => run('Superposing…', async () => {
