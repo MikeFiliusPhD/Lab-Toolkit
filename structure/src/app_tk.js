@@ -16,6 +16,7 @@ import { Vec3 } from 'molstar/lib/mol-math/linear-algebra';
 import { OrderedSet } from 'molstar/lib/mol-data/int';
 import { PluginCommands } from 'molstar/lib/mol-plugin/commands';
 import { FocusLoci, DefaultFocusLociBindings } from 'molstar/lib/mol-plugin/behavior/dynamic/camera';
+import { FocusLoci as RepFocusLoci, DefaultFocusLociBindings as RepFocusBindings } from 'molstar/lib/mol-plugin/behavior/dynamic/representation';
 import { Binding } from 'molstar/lib/mol-util/binding';
 import { setSubtreeVisibility } from 'molstar/lib/mol-plugin/behavior/static/state';
 const setRegions = r => PluginCommands.Layout.Update(S.plugin, { state: { regionState: { ...S.plugin.layout.state.regionState, ...r } } });
@@ -194,6 +195,7 @@ function applyPresetToStruct(st, key) {
     else if (part.role === 'target') { part.color = P.target.color; P.target.reps.forEach(r => part.reps[r] = true); }
     else if (part.role === 'other') { part.color = P.others[k++ % P.others.length]; P.otherReps.forEach(r => part.reps[r] = true); }
     else if (part.role === 'het') { part.color = '#B0B0B0'; part.colorMode = 'element'; part.reps[key === 'illustrative' ? 'spheres' : 'sticks'] = true; }
+    else if (part.role === 'handle' && part.origin === 'selection') { part.color = P.others[k++ % P.others.length]; P.otherReps.forEach(r => part.reps[r] = true); part.labels = false; }
     else if (part.role === 'handle') { part.color = '#F2B33A'; part.reps.sticks = true; part.labels = true; }
     if (part.reps.surface && P.alpha) part.alpha = P.alpha;
   }
@@ -259,14 +261,41 @@ async function syncPart(st, part) {
   await b.commit();
 }
 const GRP_COL = ['#F2B33A', '#E9898B', '#8F97E0', '#9ED3B6', '#F26B3A', '#3E5A75'];
+// the next colour of the preset's palette that no part of this structure uses yet
+function nextColour(st, P) {
+  const used = new Set(st.parts.map(p => (p.color || '').toUpperCase()));
+  return P.others.find(c => !used.has(c.toUpperCase())) || GRP_COL[S.grpN++ % GRP_COL.length];
+}
+// a group gets the scene's look: lighting, material and, on a surface, the preset's opacity
+function presetFinish(part, P) {
+  part.flat = P.flat; part.material = P.material; part.alpha = part.reps.surface && P.alpha ? P.alpha : 1;
+}
 async function addHandlePart(st, text, label, opts) {
   if (!parseSel(text)) throw new Error('Use chain:residue, e.g. B:23 or A:10-20');
   const part = newPart('handle', label || text, { kind: 'range', text }, text);
-  part.color = GRP_COL[S.grpN++ % GRP_COL.length]; part.reps.sticks = true; part.labels = true; part.flat = PRESETS[S.scene.preset].flat;
+  const P = PRESETS[S.scene.preset];
+  part.color = nextColour(st, P);
+  if (opts && opts.look) { part.origin = 'selection'; P.otherReps.forEach(r => part.reps[r] = true); part.labels = false; }
+  else { part.reps.sticks = true; part.labels = true; }
+  presetFinish(part, P);
   st.parts.push(part); await syncPart(st, part);
   if (part.empty) { st.parts.pop(); throw new Error('No residues match ' + text); }
   if (!(opts && opts.noZoom)) focusExpr(st, parseSel(text), 8);
   return part;
+}
+// One finish for everything, keeping each part's colour and representations: the current look's
+// lighting and material, the main chain's surface kind, and the look's opacity on surfaces.
+async function unifyFinish() {
+  const P = PRESETS[S.scene.preset];
+  for (const st of S.structs) {
+    const main = st.parts.find(p => p.role === 'target') || st.parts[0];
+    for (const part of st.parts) {
+      part.flat = P.flat; part.material = P.material;
+      if (main && part !== main) part.surfaceKind = main.surfaceKind;
+      if (part.role !== 'het') part.alpha = part.reps.surface && P.alpha ? P.alpha : 1;
+      await syncPart(st, part);
+    }
+  }
 }
 // rebuild the chain parts of a structure (their expressions changed): same looks, new atoms
 async function rebuildChains(st) {
@@ -286,7 +315,9 @@ function applyScene() {
   const sc = S.scene, c3d = S.plugin.canvas3d;
   const bg = sc.bg === 'black' ? 0x000000 : 0xFFFFFF;
   c3d.setProps({
-    renderer: { backgroundColor: Color(bg) },
+    // a selection must be easy to see on every look (Mol*'s 30 % green tint vanished on flat white cartoons)
+    renderer: { backgroundColor: Color(bg), selectColor: Color(0x1FBF4A), selectStrength: 0.8 },
+    marking: { enabled: true, selectEdgeColor: Color(0x0F7A2E), edgeScale: 1.5 },
     transparentBackground: sc.bg === 'transparent',
     postprocessing: {
       outline: sc.outline > 0 ? { name: 'on', params: { ...PP.outline.params, scale: sc.outline, threshold: sc.outline >= 2 ? 0.2 : 0.33, color: Color(sc.bg === 'black' ? 0x000000 : 0x000000), includeTransparent: true } } : { name: 'off', params: {} },
@@ -481,8 +512,13 @@ async function exportPng(width, bg) {
   const prev = S.scene.bg; if (bg !== 'current') { S.scene.bg = bg; applyScene(); }
   const vp = S.plugin.canvas3d.webgl.gl.canvas; const h = Math.round(width * vp.height / vp.width);
   const helper = S.plugin.helpers.viewportScreenshot;
+  // the green selection is for working, not for the figure: leave it out of the PNG
+  const r0 = S.plugin.canvas3d.props.renderer;
+  S.plugin.canvas3d.setProps({ renderer: { selectStrength: 0, highlightStrength: 0 }, marking: { enabled: false } });
   helper.behaviors.values.next({ ...helper.behaviors.values.value, resolution: { name: 'custom', params: { width, height: h } }, transparent: (bg === 'current' ? prev : bg) === 'transparent' });
-  const uri = await helper.getImageDataUri();
+  let uri;
+  try { uri = await helper.getImageDataUri(); }
+  finally { S.plugin.canvas3d.setProps({ renderer: { selectStrength: r0.selectStrength, highlightStrength: r0.highlightStrength }, marking: { enabled: true } }); }
   if (bg !== 'current') { S.scene.bg = prev; applyScene(); }
   return { uri, w: width, h };
 }
@@ -503,7 +539,7 @@ async function applySession(o) {
       let part = st.parts.find(p => JSON.stringify(p.sel) === JSON.stringify(sp.sel));
       if (!part && sp.sel && sp.sel.kind === 'range') { part = newPart('handle', sp.label, sp.sel, sp.sel.text); st.parts.push(part); }
       if (!part) continue;
-      for (const k of ['label', 'color', 'colorMode', 'labels', 'alpha', 'flat', 'material', 'surfaceKind', 'visible', 'cut']) if (sp[k] !== undefined) part[k] = sp[k];
+      for (const k of ['label', 'color', 'colorMode', 'labels', 'alpha', 'flat', 'material', 'surfaceKind', 'visible', 'cut', 'origin']) if (sp[k] !== undefined) part[k] = sp[k];
       if (sp.reps) part.reps = { ...part.reps, ...sp.reps };
       await syncPart(st, part);
     }
@@ -521,7 +557,7 @@ async function applySession(o) {
 function sessionJson() {
   return JSON.stringify({ tool: 'Lab Toolkit / Structure', version: '1.32', saved: new Date().toString(),
     scene: S.scene, camera: S.plugin.canvas3d.camera.getSnapshot(),
-    structures: S.structs.map(st => ({ name: st.name, parts: st.parts.map(p => ({ label: p.label, sel: p.sel, color: p.color, colorMode: p.colorMode, reps: p.reps, labels: p.labels, alpha: p.alpha, flat: p.flat, material: p.material, surfaceKind: p.surfaceKind, visible: p.visible, cut: !!p.cut })) })),
+    structures: S.structs.map(st => ({ name: st.name, parts: st.parts.map(p => ({ label: p.label, sel: p.sel, color: p.color, colorMode: p.colorMode, reps: p.reps, labels: p.labels, alpha: p.alpha, flat: p.flat, material: p.material, surfaceKind: p.surfaceKind, visible: p.visible, cut: !!p.cut, origin: p.origin || null })) })),
     interface: { on: S.iface.on, r: S.iface.r, labels: S.iface.labels, roles: S.structs[0] ? Object.fromEntries(S.structs[0].items.map(i => [i.key, i.role])) : {} } }, null, 1);
 }
 
@@ -603,10 +639,12 @@ function bind() {
     if (act === 'selzoom' || act === 'mkgrp') { const st = S.structs.find(x => x.id === +el.dataset.s); if (!st) return;
       if (act === 'selzoom') return zoomToSelection(st);
       const { text } = selectionText(st); const nm = (ROOT.querySelector(`.selname[data-s="${st.id}"]`) || {}).value;
-      return run('Making group…', async () => { await addHandlePart(st, text, (nm || '').trim() || `Group ${st.parts.filter(p => p.role === 'handle').length + 1}`, { noZoom: true });
+      return run('Making group…', async () => { await addHandlePart(st, text, (nm || '').trim() || `Group ${st.parts.filter(p => p.role === 'handle').length + 1}`, { noZoom: true, look: true });
         clearSelection(); }); }
     const [st, part] = find(el);
-    if (act === 'rep') { part.reps[el.dataset.k] = !part.reps[el.dataset.k]; return run(el.dataset.k === 'surface' ? 'Computing surface…' : 'Updating…', () => syncPart(st, part)); }
+    if (act === 'rep') { part.reps[el.dataset.k] = !part.reps[el.dataset.k];
+      const P = PRESETS[S.scene.preset];
+      if (el.dataset.k === 'surface' && part.reps.surface && P.alpha && part.alpha === 1 && !part.reps.spheres) part.alpha = P.alpha; return run(el.dataset.k === 'surface' ? 'Computing surface…' : 'Updating…', () => syncPart(st, part)); }
     if (act === 'lab') { part.labels = !part.labels; return run('Updating…', () => syncPart(st, part)); }
     if (act === 'vis') { part.visible = !part.visible; return run('Updating…', () => syncPart(st, part)); }
     if (act === 'rm') return run('Removing…', () => removePart(st, part));
@@ -663,6 +701,7 @@ function bind() {
     S.plugin.managers.camera.reset();
   }));
   $('#sv-reset').addEventListener('click', resetView);
+  $('#sv-unify').addEventListener('click', () => run('Applying finish…', unifyFinish));
   $('#sv-advanced').addEventListener('change', e => setRegions({ right: e.target.checked ? 'full' : 'hidden' }));
   $('#sv-seq').addEventListener('change', e => setRegions({ top: e.target.checked ? 'full' : 'hidden' }));
   $('#sv-png').addEventListener('click', () => run('Rendering image…', async () => {
@@ -693,7 +732,11 @@ async function start(opts) {
   // Mol*'s default: a click zooms onto the residue, narrows the camera depth and draws sticks
   // around it; scrolling out then leaves most of the protein cut off. Here a click only selects.
   await S.plugin.state.updateBehavior(FocusLoci, p => { p.bindings = Object.fromEntries(Object.keys(DefaultFocusLociBindings).map(k => [k, Binding.Empty])); });
-  S.plugin.managers.structure.selection.events.changed.subscribe(() => selBar());
+  // the second focus behaviour (structure focus: sticks around the residue, and the camera
+  // follows it, e.g. on a click in the sequence) is switched off the same way
+  try { await S.plugin.state.updateBehavior(RepFocusLoci, p => { p.bindings = Object.fromEntries(Object.keys(RepFocusBindings).map(k => [k, Binding.Empty])); }); } catch (e) { /* not in this build */ }
+  // redraw at once when the selection changes, so its green shows without waiting for a mouse move
+  S.plugin.managers.structure.selection.events.changed.subscribe(() => { selBar(); S.plugin.canvas3d && S.plugin.canvas3d.requestDraw(); });
   // and no "focus" sticks + dashed contacts around a clicked residue (Mol* adds those by itself)
   S.plugin.managers.structure.focus.behaviors.current.subscribe(v => { if (v) setTimeout(() => S.plugin.managers.structure.focus.clear(), 0); });
   applyScene();

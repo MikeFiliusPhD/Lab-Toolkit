@@ -1,3 +1,17 @@
+# v1.47 — Structure: groups match the look
+
+**Structure**
+- **A group made from a selection takes the current look**: the look's representations (Glass:
+  cartoon + surface), its lighting, material and surface opacity (Glass: 35 %), and the next unused
+  colour of its palette. Clicking a look again restyles these groups too. (Groups typed as residues
+  still start as sticks with labels, for a handle position.)
+- **Same finish for all parts** (button under the looks): every part and group gets the current
+  look's lighting, material, surface kind and opacity; colours and Cartoon/Surface/Sticks choices
+  stay as you set them.
+- Switching a surface on in a see-through look (Glass) gives it that look's opacity.
+- **A click in the sequence no longer zooms in** (a second Mol* focus behaviour did that).
+- **The selection is easier to see**: a stronger green with an edge. It is left out of *Save PNG*.
+
 # v1.46 — Structure: clearing the selection works
 
 **Structure**

@@ -1734,6 +1734,8 @@
 
     <div class="svsec"><div class="sect">Look <small>whole picture</small></div>
       <div id="sv-presets"></div>
+      <div class="small muted" style="margin-top:6px">Clicking a look restyles every part and group (colours too).</div>
+      <button id="sv-unify" type="button" style="margin-top:6px;width:100%" title="Every part and group gets this look's lighting, material, surface and opacity; colours and Cartoon/Surface/Sticks choices stay">Same finish for all parts</button>
       <div class="row" style="margin-top:10px"><label for="sv-bg">Background</label><select id="sv-bg"><option value="white">White</option><option value="transparent">Transparent</option><option value="black">Black</option></select></div>
       <div class="row"><label for="sv-outline">Outline</label><input type="range" id="sv-outline" min="0" max="4" step="0.5"><span class="val" id="sv-outlineV"></span></div>
       <div class="row"><label for="sv-shadows">Shadows</label><input type="checkbox" id="sv-shadows"><span class="muted">soft (ambient occlusion)</span></div>
@@ -1937,7 +1939,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.46 (2026-12-16)";
+const UI_VERSION = "1.47 (2026-12-16)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
