@@ -175,8 +175,17 @@
   #pane-str .ph{display:flex;align-items:center;gap:6px}
   #pane-str .dot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.25);flex:none}
   #pane-str .pname{flex:1;border:0;background:transparent;font-weight:600;padding:0 2px}
+  /* the name is an input: show that it can be typed over */
+  #pane-str .pname{border-bottom:1px dashed transparent;cursor:text}
+  #pane-str .pname:hover{border-bottom-color:#B8BEC6}
+  #pane-str .pname:focus{outline:none;border-bottom:1px solid var(--blue)}
   #pane-str .ic{width:28px;height:26px;padding:0;border:0;background:transparent}
   #pane-str .pinfo{font-size:11.5px;color:var(--muted);margin:0 0 4px 20px}
+  #pane-str .selbar{font-size:12px;margin:4px 0 6px}
+  #pane-str .selrow{border:1px solid #9ED3B6;background:#F2FAF5;border-radius:8px;padding:8px 10px}
+  #pane-str .selt{font-size:11.5px;margin:2px 0 6px;word-break:break-word}
+  #pane-str .selrow input.selname{flex:1;min-width:0}
+  #pane-str .cutchk{font-size:12px;margin:0 0 4px 20px}
   #pane-str .tgs{gap:4px}
   #pane-str .tg{padding:3px 9px;font-size:12px;border-radius:14px}
   #pane-str .tg.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -266,6 +275,21 @@
   /* --- zoomable figures ---------------------------------------------------- */
   .prevwrap img{cursor:zoom-in}
   details.xinfo{padding:10px 14px;margin-bottom:12px}
+  /* "How this tab works" as a full-window page: open it, read, close it and work */
+  button.howbar{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:10px 14px;margin-bottom:12px;
+    font-size:13.5px;cursor:pointer;color:var(--ink)}
+  button.howbar:hover{border-color:var(--blue)}
+  .howfull{position:fixed;inset:0;z-index:60;background:rgba(20,24,30,.35);overflow:auto;padding:28px 16px}
+  .howpage{position:relative;max-width:860px;margin:0 auto;background:#fff;border-radius:14px;padding:26px 34px 30px;
+    box-shadow:0 10px 40px rgba(0,0,0,.25);font-size:14px;line-height:1.55}
+  .howpage h2{margin:0 0 2px;font-size:20px}
+  .howx{position:sticky;float:right;top:0;border:none;background:#F1F3F6;border-radius:50%;width:32px;height:32px;font-size:15px;cursor:pointer}
+  .howx:hover{background:#E3E7EC}
+  .howsteps{padding-left:22px;margin:16px 0 0}
+  .howsteps>li{margin-bottom:14px}
+  .howsteps>li::marker{font-weight:700;color:var(--blue)}
+  .howsteps h4{display:inline;margin:0 6px 0 0;font-size:14px}
+  .howsteps ul{margin:4px 0 0;padding-left:18px}
   details.xinfo summary{cursor:pointer;font-weight:600;font-size:13.5px}
   details.xinfo .cols{display:flex;flex-wrap:wrap;gap:22px;margin-top:8px;font-size:12.5px;line-height:1.5}
   details.xinfo .cols > div{flex:1 1 320px}
@@ -505,6 +529,62 @@
 
 <main id="pane-fig" hidden>
   <div class="left">
+
+    <button class="card howbar" id="fhow_open" type="button" aria-haspopup="dialog">
+      <b>How this tab works</b> <span class="small">– what is done to every sample, in this order</span>
+      <span class="grow"></span><span class="small" style="color:var(--blue)">Open ›</span>
+    </button>
+    <div class="howfull" id="fhow" role="dialog" aria-modal="true" aria-labelledby="fhow_t" hidden>
+      <div class="howpage">
+        <button class="howx" id="fhow_close" type="button" aria-label="Close">✕</button>
+        <h2 id="fhow_t">How the Compound tab works</h2>
+        <p class="small">What is done to every sample, in this order. Close with ✕ or Esc.</p>
+        <ol class="howsteps">
+          <li><h4>Reading the file</h4>Shimadzu LCMS-2020 (.lcd), SCIEX (.wiff + .wiff.scan) or mzML. Quadrupole data is
+            centroided (single sticks), QTOF data is a profile; everything below works on both, with tolerances set per
+            instrument.</li>
+          <li><h4>Background (UV)</h4>The baseline is <i>fitted</i>, not guessed:
+            <ul><li><b>Fitted (default):</b> asymmetric least squares, which follows the gradient drift but not the peaks.</li>
+            <li><b>Other choices:</b> subtract a blank run, a flat line, or nothing.</li>
+            <li><b>Which wavelength:</b> the one whose background comes off cleanest (214 nm on a tie), unless you choose one.</li>
+            <li><b>Check:</b> between peaks the trace must come back to within 5 % of the tallest peak. If it doesn't, the
+            background wasn't removed and you get a warning.</li></ul></li>
+          <li><h4>Background (TIC)</h4>The TIC gets the same fitted baseline before peaks are found, so a gradient that ramps
+            up at the end does not look like a peak.</li>
+          <li><h4>Integration window</h4>It starts after the void (first 2 min) and ends 1 min before the end of the run. If
+            part of the compound elutes inside the void, the start moves to include it, and you are warned when more than
+            10 % of it would fall outside. The shaded box on screen is always exactly what was integrated.</li>
+          <li><h4>Purity</h4>Main UV peak area as % of all UV peaks; peaks below 0.5 % of the total area count as baseline.
+            It is reported as <i>unreliable</i> instead of as a number when the main peak is less than 50× the baseline
+            noise (the noise then contributes more area than the sample), or when the peak's top looks flattened, as when
+            the detector maxes out.</li>
+          <li><h4>Which peak is the compound</h4>The UV peak when there is UV, otherwise the TIC peak. The UV peak is shifted
+            by the UV→MS delay to find the same compound in the MS. The spectrum is the sum of all scans across the
+            peak's half-height width (FWHM). This spectrum is <i>not</i> background-subtracted; the impurity spectra
+            (step 10) are.</li>
+          <li><h4>Protein/peptide or small molecule</h4>Decided by the spectrum, not by a mass cut-off. <b>With a MW:</b> a
+            charge series reaching 3+ means deconvolution; only 1+/2+ means small molecule. <b>Without a MW:</b> four or
+            more charge states are needed for deconvolution.</li>
+          <li><h4>Charge states (protein/peptide)</h4>Ions only count as a series when:
+            <ul><li><b>neighbours:</b> they are neighbouring charges, with at most one missing (9+, 10+, 12+ is fine);</li>
+            <li><b>enough ions:</b> at 4+ and up there are at least three, and more as the charge goes up (a third of the
+            highest charge);</li>
+            <li><b>not a dimer:</b> a reading at every second charge is taken as M, not 2M.</li></ul>
+            With a MW entered, a single ion that fits counts, even a lone 2+. Without one, a single ion cannot be read:
+            it fits every charge.</li>
+          <li><h4>Mass</h4>The series is deconvoluted to the average mass, with Δ to the calc. mass if you gave one. Side
+            peaks (satellites) ≥ 5 % of the main peak are labelled as a mass difference. They only get a name if you typed
+            that shift in the Δ list; the tool does not guess names.</li>
+          <li><h4>Small molecules</h4>It finds [M+H]⁺ and labels adducts ≥ 5 % of the base peak. Each UV impurity
+            ≥ 0.5 % gets its own background-subtracted spectrum in an extra row.</li>
+          <li><h4>By hand</h4><i>✋ Select peak by hand</i> replaces steps 6–7 with your own windows: one report per sample,
+            one lettered row per window (A is the overview). <i>Lock and next</i> keeps a sample exactly as it is.</li>
+          <li><h4>Main figure</h4><i>📄 Make main figure</i> redraws one sample for a paper from the data already found;
+            nothing is processed again. Nature-size defaults (89 mm, 7 pt, 0.75 pt), exported as PDF, SVG and PNG at
+            exactly the size you set.</li>
+        </ol>
+      </div>
+    </div>
 
     <div class="drop" id="drop">
       <div><strong>Drop your raw data here</strong></div>
@@ -1628,7 +1708,8 @@
         <div><strong>Look</strong><br>A preset sets the background, outline, shadows and fog for the whole picture, and a representation and colour for every part. Changing a part afterwards changes only that part; applying a preset again resets all parts. A structure with one protein chain gets the first accent colour instead of the grey used for targets.</div>
         <div><strong>Colours</strong><br>pLDDT is read from the B-factor column and binned as in AlphaFold DB: &gt; 90 dark blue, 70–90 light blue, 50–70 yellow, &lt; 50 orange; values of 1 or less (0–1 scale, e.g. Boltz) are multiplied by 100 first. B-factor, hydrophobicity, rainbow (N→C) and secondary structure use Mol*'s own colour schemes.</div>
         <div><strong>Interface</strong><br>You set each chain and ligand group as Target, Binder or Ignore. A residue is shown when any of its atoms is within the set distance (default 5 Å) of any atom on the other side. Contacts within one side (e.g. between two target chains) are not shown. Ligands start on the side of the chain they belong to: same chain ID, or within 2 Å of a chain. Uses the first loaded structure.</div>
-        <div><strong>Measure</strong><br>Distance between the centres of the two clicked atoms, in Å. While measuring, clicking does not move the view.</div>
+        <div><strong>Selecting and groups</strong><br>A click selects the whole residue (Shift + click adds or removes one; selecting in the sequence works too); it never moves the view. A selection becomes a group with <i>Make group</i>: its own part with its own look and colour, as often as you like. A group is drawn on top of its chain; tick <i>Take these residues out of the chain</i> and the chain stops drawing them, so only the group's look counts. <i>Reset view</i> shows the whole structure again; the view never hides parts that are far away.</div>
+        <div><strong>Measure</strong><br>Distance between the centres of the two clicked atoms, in Å. While measuring, clicks pick atoms instead of selecting.</div>
         <div><strong>Superpose</strong><br>Uses the Cα atoms of the chosen chain in each structure. Sequence alignment pairs Cα atoms by aligning the two sequences, then finds the rotation and translation with the lowest RMSD over the pairs. TM-align pairs residues by structure, for different sequences, and also reports the TM-score. The moving structure is moved; the fixed one stays put. RMSD is over the paired Cα atoms.</div>
         <div><strong>Export</strong><br>The PNG is rendered again at the width you set (height follows the view's shape), with the chosen background. A session file stores the camera, look, every part's settings and the binder/target choice, not the structure files: load the same files, then open the session.</div>
         <div><strong>Made with Mol*</strong><br>molstar 5.13.1 (MIT licence, see structure/LICENSE-molstar.txt), developed by PDBe and RCSB PDB. If you publish figures made here, please cite: D. Sehnal et al., "Mol* Viewer: modern web app for 3D visualization and analysis of large biomolecular structures", <i>Nucleic Acids Research</i> 49, W431–W437 (2021), <a href="https://doi.org/10.1093/nar/gkab314" target="_blank" rel="noopener">doi:10.1093/nar/gkab314</a>.</div>
@@ -1660,8 +1741,9 @@
     </div>
 
     <div class="svsec"><div class="sect">Parts <small>each chain or group its own style</small></div>
+      <div id="sv-selbar" class="selbar"></div>
       <div id="sv-parts"></div>
-      <details class="more" id="sv-addgrp"><summary>Add a group (handle position, epitope…)</summary>
+      <details class="more" id="sv-addgrp"><summary>Add a group by typing residues</summary>
         <div class="row"><input type="text" id="sv-hSel" placeholder="B:23 or A:10-20, A:25" aria-label="Residues"></div>
         <div class="row"><input type="text" id="sv-hName" placeholder="Name, e.g. Aha handle" aria-label="Group name"><select id="sv-hStruct" aria-label="Structure"></select><button id="sv-hGo" type="button">Add</button></div>
       </details>
@@ -1697,10 +1779,10 @@
     </div>
 
     <div class="svsec"><div class="sect">View</div>
-      <div class="row"><button id="sv-reset" type="button">Reset camera</button></div>
+      <div class="row"><button id="sv-reset" type="button" title="Whole structure in view, nothing cut off">Reset view</button></div>
       <label class="chk"><input type="checkbox" id="sv-seq" checked>Sequence panel</label>
       <label class="chk"><input type="checkbox" id="sv-advanced">Mol* advanced panels</label>
-      <div class="small">Left-drag rotates, right-drag (or Ctrl + drag) moves, scroll zooms, Shift + scroll clips, click centres on a residue.</div>
+      <div class="small">Left-drag rotates, right-drag (or Ctrl + drag) moves, scroll zooms, Shift + scroll clips. Click selects a residue, Shift + click adds more, click on empty space clears.</div>
     </div>
   </aside>
 
@@ -1855,7 +1937,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.44 (2026-12-15)";
+const UI_VERSION = "1.45 (2026-12-15)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2705,6 +2787,18 @@ document.addEventListener("keydown", e => {
 
 $("#download").onclick = () => { location.href = "/api/zip"+q(); };
 
+
+// ---------- Compound: "How this tab works", full window ----------
+function fhowShow(on){
+  $("#fhow").hidden = !on;
+  document.body.style.overflow = on ? "hidden" : "";
+  if(on) $("#fhow_close").focus(); else $("#fhow_open").focus();
+}
+$("#fhow_open").onclick = () => fhowShow(true);
+$("#fhow_close").onclick = () => fhowShow(false);
+$("#fhow").addEventListener("click", e => { if(e.target.id === "fhow") fhowShow(false); });   // click beside the page
+// Esc closes the page only; without stopping it here, Esc would also leave the tab (go Home)
+document.addEventListener("keydown", e => { if(e.key === "Escape" && !$("#fhow").hidden){ e.stopImmediatePropagation(); fhowShow(false); } });
 
 // ---------- Compound: main-figure panel (one finished sample, for a paper) ----------
 // The chromatogram (TIC by default, or UV) with the mass as an inset or beside it, at a size in mm.

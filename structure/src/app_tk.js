@@ -64,7 +64,7 @@ const PRESETS = {
 
 // ---------- app state ----------
 const S = { viewer: null, plugin: null, structs: [], scene: { preset: 'flat', bg: 'white', outline: 2, shadows: false, fog: false },
-  iface: { on: false, confirmed: false, r: 5, labels: false, refs: [], list: [] }, measure: { on: false, picks: [], items: [] }, nextId: 1 };
+  iface: { on: false, confirmed: false, r: 5, labels: false, refs: [], list: [] }, measure: { on: false, picks: [], items: [] }, nextId: 1, grpN: 0 };
 window.LabStructure = S;
 
 // ---------- expressions ----------
@@ -198,8 +198,17 @@ function applyPresetToStruct(st, key) {
     if (part.reps.surface && P.alpha) part.alpha = P.alpha;
   }
 }
-function partExpr(part) {
-  if (part.sel.kind === 'chain') return chainExpr(part.sel.chain);
+// Groups ticked "take out of the chain" are cut from every chain part, so the chain no longer
+// draws those residues and the group alone decides how they look (as a PyMOL object would).
+function cutExpr(st) {
+  const xs = st.parts.filter(p => p.role === 'handle' && p.cut).map(p => parseSel(p.sel.text)).filter(Boolean);
+  return xs.length ? MS.struct.combinator.merge(xs) : null;
+}
+function partExpr(part, st) {
+  if (part.sel.kind === 'chain') {
+    const cut = st && cutExpr(st);
+    return cut ? MS.struct.modifier.exceptBy({ 0: chainExpr(part.sel.chain), by: cut }) : chainExpr(part.sel.chain);
+  }
   if (part.sel.kind === 'het') return hetExpr();
   return parseSel(part.sel.text);
 }
@@ -229,7 +238,7 @@ function repProps(part, kind, structure) {
 async function syncPart(st, part) {
   const p = S.plugin;
   if (!part.compRef) {
-    const expr = partExpr(part); if (!expr) return;
+    const expr = partExpr(part, st); if (!expr) return;
     const cell = p.state.data.cells.get(st.topRef);
     const comp = await p.builders.structure.tryCreateComponentFromExpression(cell.transform.ref, expr, 'part-' + part.id, { label: part.label });
     if (!comp) { part.empty = true; return; }
@@ -249,15 +258,28 @@ async function syncPart(st, part) {
   }
   await b.commit();
 }
-async function addHandlePart(st, text, label) {
+const GRP_COL = ['#F2B33A', '#E9898B', '#8F97E0', '#9ED3B6', '#F26B3A', '#3E5A75'];
+async function addHandlePart(st, text, label, opts) {
   if (!parseSel(text)) throw new Error('Use chain:residue, e.g. B:23 or A:10-20');
   const part = newPart('handle', label || text, { kind: 'range', text }, text);
-  part.color = '#F2B33A'; part.reps.sticks = true; part.labels = true; part.flat = PRESETS[S.scene.preset].flat;
+  part.color = GRP_COL[S.grpN++ % GRP_COL.length]; part.reps.sticks = true; part.labels = true; part.flat = PRESETS[S.scene.preset].flat;
   st.parts.push(part); await syncPart(st, part);
   if (part.empty) { st.parts.pop(); throw new Error('No residues match ' + text); }
-  focusExpr(st, parseSel(text), 8);
+  if (!(opts && opts.noZoom)) focusExpr(st, parseSel(text), 8);
+  return part;
 }
-async function removePart(st, part) { if (part.compRef) await S.plugin.build().delete(part.compRef).commit(); st.parts = st.parts.filter(x => x !== part); }
+// rebuild the chain parts of a structure (their expressions changed): same looks, new atoms
+async function rebuildChains(st) {
+  const b = S.plugin.build();
+  for (const p of st.parts) if (p.sel.kind === 'chain' && p.compRef) { b.delete(p.compRef); p.compRef = null; p.repRefs = {}; }
+  await b.commit();
+  for (const p of st.parts) if (p.sel.kind === 'chain') await syncPart(st, p);
+}
+async function removePart(st, part) {
+  if (part.compRef) await S.plugin.build().delete(part.compRef).commit();
+  st.parts = st.parts.filter(x => x !== part);
+  if (part.cut) await rebuildChains(st);           // its residues go back to the chain
+}
 
 // ---------- scene ----------
 function applyScene() {
@@ -272,6 +294,7 @@ function applyScene() {
       shadow: { name: 'off', params: {} },
     },
     cameraFog: sc.fog ? { name: 'on', params: { intensity: 40 } } : { name: 'off', params: {} },
+    cameraClipping: { far: false },
   });
 }
 async function applyPreset(key) {
@@ -366,8 +389,21 @@ function partColorForChain(st, chain) { return st.parts.find(x => x.sel.kind ===
 
 // ---------- measure ----------
 function atomLoci(loc) { return StructureElement.Loci(loc.structure, [{ unit: loc.unit, indices: OrderedSet.ofSingleton(OrderedSet.indexOf(loc.unit.elements, loc.element)) }]); }
+// A click selects (whole residues): it never moves the camera. Shift + click adds or removes.
+// Clicking empty space clears. Mol*'s sequence panel selects through the same manager.
 function onClick(e) {
-  if (!S.measure.on) return;
+  if (!S.measure.on) {
+    const L = e.current.loci, sel = S.plugin.managers.structure.selection;
+    if (!StructureElement.Loci.is(L)) { if (e.button === 1 && !(e.modifiers && e.modifiers.shift)) sel.clear(); return; }
+    const res = StructureElement.Loci.extendToWholeResidues(L);
+    if (e.modifiers && e.modifiers.shift) {
+      const cur = sel.getLoci(res.structure);           // Shift + click on a selected residue takes it out again
+      const on = StructureElement.Loci.is(cur) && StructureElement.Loci.areIntersecting(cur, res);
+      sel.fromLoci(on ? 'remove' : 'add', res);
+    }
+    else sel.fromLoci('set', res);
+    return;
+  }
   const loci = e.current.loci; if (!StructureElement.Loci.is(loci)) return;
   const loc = StructureElement.Loci.getFirstLocation(loci); if (!loc) return;
   const pos = loc.unit.conformation.position(loc.element, Vec3());
@@ -380,6 +416,43 @@ function onClick(e) {
   } else render();
 }
 async function clearMeasure() { const b = S.plugin.build(); for (const it of S.measure.items) if (it.ref && S.plugin.state.data.cells.has(it.ref)) b.delete(it.ref); await b.commit(); S.measure.items = []; S.measure.picks = []; }
+
+// residues selected per structure, as "A:10-12, A:25" text
+function selectionText(st) {
+  const data = structData(st); const L = S.plugin.managers.structure.selection.getLoci(data);
+  if (!StructureElement.Loci.is(L) || StructureElement.Loci.isEmpty(L)) return { n: 0, text: '' };
+  const by = new Map();
+  StructureElement.Loci.forEachLocation(L, loc => {
+    const c = SP.chain.auth_asym_id(loc), r = SP.residue.auth_seq_id(loc);
+    if (!by.has(c)) by.set(c, new Set()); by.get(c).add(r);
+  });
+  const out = []; let n = 0;
+  for (const [c, set] of by) {
+    const rs = [...set].sort((a, b) => a - b); n += rs.length;
+    for (let i = 0; i < rs.length;) { let j = i; while (j + 1 < rs.length && rs[j + 1] === rs[j] + 1) j++;
+      out.push(`${c}:${rs[i]}${j > i ? '-' + rs[j] : ''}`); i = j + 1; }
+  }
+  return { n, text: out.join(', ') };
+}
+function selBar() {
+  const box = $('#sv-selbar'); if (!box) return;
+  const rows = S.structs.map(st => ({ st, ...selectionText(st) })).filter(x => x.n);
+  if (!rows.length) { box.innerHTML = '<span class="muted">Click a residue to select it (Shift + click adds more, or select in the sequence). A selection can become its own group.</span>'; return; }
+  box.innerHTML = rows.map(x => `<div class="selrow"><b>${x.n} residue${x.n > 1 ? 's' : ''} selected</b>${S.structs.length > 1 ? ` <span class="muted">in ${esc(x.st.name)}</span>` : ''}
+    <div class="mono selt">${esc(x.text)}</div>
+    <div class="row"><input type="text" class="selname" data-s="${x.st.id}" placeholder="Group name, e.g. epitope" aria-label="Group name">
+      <button class="primary sm" data-act="mkgrp" data-s="${x.st.id}">Make group</button></div>
+    <div class="row"><button class="sm" data-act="selzoom" data-s="${x.st.id}">Zoom to selection</button><button class="sm" data-act="selclear">Clear selection</button></div></div>`).join('');
+}
+function zoomToSelection(st) {
+  const L = S.plugin.managers.structure.selection.getLoci(structData(st));
+  if (StructureElement.Loci.is(L) && !StructureElement.Loci.isEmpty(L)) S.plugin.managers.camera.focusLoci(L, { extraRadius: 4 });
+}
+// Reset: the whole scene, nothing cut off, no left-over focus sticks
+function resetView() {
+  S.plugin.managers.structure.focus.clear();
+  S.plugin.managers.camera.reset();
+}
 
 // ---------- superposition ----------
 function caLoci(st, chain) {
@@ -425,10 +498,11 @@ async function applySession(o) {
       let part = st.parts.find(p => JSON.stringify(p.sel) === JSON.stringify(sp.sel));
       if (!part && sp.sel && sp.sel.kind === 'range') { part = newPart('handle', sp.label, sp.sel, sp.sel.text); st.parts.push(part); }
       if (!part) continue;
-      for (const k of ['label', 'color', 'colorMode', 'labels', 'alpha', 'flat', 'material', 'surfaceKind', 'visible']) if (sp[k] !== undefined) part[k] = sp[k];
+      for (const k of ['label', 'color', 'colorMode', 'labels', 'alpha', 'flat', 'material', 'surfaceKind', 'visible', 'cut']) if (sp[k] !== undefined) part[k] = sp[k];
       if (sp.reps) part.reps = { ...part.reps, ...sp.reps };
       await syncPart(st, part);
     }
+    if (st.parts.some(p => p.cut)) await rebuildChains(st);
   }
   const I = o.interface, st0 = S.structs[0];
   if (I && st0 && st0.items && I.roles && Object.keys(I.roles).length) {
@@ -442,7 +516,7 @@ async function applySession(o) {
 function sessionJson() {
   return JSON.stringify({ tool: 'Lab Toolkit / Structure', version: '1.32', saved: new Date().toString(),
     scene: S.scene, camera: S.plugin.canvas3d.camera.getSnapshot(),
-    structures: S.structs.map(st => ({ name: st.name, parts: st.parts.map(p => ({ label: p.label, sel: p.sel, color: p.color, colorMode: p.colorMode, reps: p.reps, labels: p.labels, alpha: p.alpha, flat: p.flat, material: p.material, surfaceKind: p.surfaceKind, visible: p.visible })) })),
+    structures: S.structs.map(st => ({ name: st.name, parts: st.parts.map(p => ({ label: p.label, sel: p.sel, color: p.color, colorMode: p.colorMode, reps: p.reps, labels: p.labels, alpha: p.alpha, flat: p.flat, material: p.material, surfaceKind: p.surfaceKind, visible: p.visible, cut: !!p.cut })) })),
     interface: { on: S.iface.on, r: S.iface.r, labels: S.iface.labels, roles: S.structs[0] ? Object.fromEntries(S.structs[0].items.map(i => [i.key, i.role])) : {} } }, null, 1);
 }
 
@@ -455,10 +529,11 @@ function partCard(st, part) {
   const tog = (k, l) => `<button class="tg ${r[k] ? 'on' : ''}" data-act="rep" data-s="${st.id}" data-p="${part.id}" data-k="${k}">${l}</button>`;
   return `<div class="part ${part.visible ? '' : 'off'}">
   <div class="ph"><span class="dot" style="background:${esc(part.color)}"></span>
-   <input class="pname" value="${esc(part.label)}" data-act="name" data-s="${st.id}" data-p="${part.id}" aria-label="Part name">
+   <input class="pname" value="${esc(part.label)}" data-act="name" data-s="${st.id}" data-p="${part.id}" aria-label="Part name" title="Click to rename">
    <button class="ic" title="Show/hide" data-act="vis" data-s="${st.id}" data-p="${part.id}">${part.visible ? '◉' : '○'}</button>
    ${part.role === 'handle' ? `<button class="ic" title="Remove" data-act="rm" data-s="${st.id}" data-p="${part.id}">✕</button>` : ''}</div>
   <div class="pinfo">${esc(part.info)}</div>
+  ${part.role === 'handle' ? `<label class="chk cutchk"><input type="checkbox" data-act="cut" data-s="${st.id}" data-p="${part.id}" ${part.cut ? 'checked' : ''}>Take these residues out of the chain</label>` : ''}
   <div class="row tgs">${tog('cartoon', 'Cartoon')}${tog('surface', 'Surface')}${tog('sticks', 'Sticks')}${tog('spheres', 'Spheres')}
    <button class="tg ${part.labels ? 'on' : ''}" data-act="lab" data-s="${st.id}" data-p="${part.id}">Labels</button></div>
   <div class="row"><label>Colour</label><select data-act="cmode" data-s="${st.id}" data-p="${part.id}">
@@ -495,6 +570,7 @@ function render() {
   fillSupChains(); $('#sv-supGo').disabled = S.structs.length < 2;
   $('#sv-supNote').textContent = S.structs.length < 2 ? 'Load a second structure (e.g. design and crystal structure) to superpose.' : '';
   const hs = $('#sv-hStruct'); if (hs) hs.innerHTML = sopts;
+  selBar();
 }
 function fillSupChains() {
   for (const [s, c] of [['#sv-supRef', '#sv-supRefC'], ['#sv-supMov', '#sv-supMovC']]) {
@@ -518,6 +594,12 @@ function bind() {
       if (act === 'stvis') { st.visible = !st.visible; setSubtreeVisibility(S.plugin.state.data, st.dataRef, !st.visible); setTimeout(() => S.plugin.managers.camera.reset(), 50); return render(); }
       return run('Removing…', async () => { if (S.structs[0] === st) { await clearInterface(); S.iface.on = false; S.iface.confirmed = false; }
         await S.plugin.build().delete(st.dataRef).commit(); S.structs = S.structs.filter(x => x !== st); }); }
+    if (act === 'selclear') { S.plugin.managers.structure.selection.clear(); return; }
+    if (act === 'selzoom' || act === 'mkgrp') { const st = S.structs.find(x => x.id === +el.dataset.s); if (!st) return;
+      if (act === 'selzoom') return zoomToSelection(st);
+      const { text } = selectionText(st); const nm = (ROOT.querySelector(`.selname[data-s="${st.id}"]`) || {}).value;
+      return run('Making group…', async () => { await addHandlePart(st, text, (nm || '').trim() || `Group ${st.parts.filter(p => p.role === 'handle').length + 1}`, { noZoom: true });
+        S.plugin.managers.structure.selection.clear(); }); }
     const [st, part] = find(el);
     if (act === 'rep') { part.reps[el.dataset.k] = !part.reps[el.dataset.k]; return run(el.dataset.k === 'surface' ? 'Computing surface…' : 'Updating…', () => syncPart(st, part)); }
     if (act === 'lab') { part.labels = !part.labels; return run('Updating…', () => syncPart(st, part)); }
@@ -530,6 +612,7 @@ function bind() {
     const el = e.target; const act = el.dataset && el.dataset.act; if (!act) return;
     const [st, part] = find(el);
     if (act === 'name') { part.label = el.value; return; }
+    if (act === 'cut') { part.cut = el.checked; return run('Updating…', () => rebuildChains(st)); }
     if (act === 'color') { part.color = el.value; if (part.colorMode !== 'element') part.colorMode = 'solid'; }
     if (act === 'cmode') part.colorMode = el.value;
     if (act === 'flat') part.flat = el.value === '1';
@@ -565,11 +648,7 @@ function bind() {
   $('#sv-ifR').addEventListener('change', e => { S.iface.r = +e.target.value; ifUpd(); });
   $('#sv-ifLab').addEventListener('change', e => { S.iface.labels = e.target.checked; ifUpd(); });
   $('#sv-ifFocus').addEventListener('click', focusInterface);
-  $('#sv-mOn').addEventListener('click', async () => { S.measure.on = !S.measure.on; S.measure.picks = []; render();
-    // while measuring, clicking an atom must not re-centre the view
-    await S.plugin.state.updateBehavior(FocusLoci, p => { p.bindings = S.measure.on
-      ? { ...DefaultFocusLociBindings, clickCenterFocus: Binding.Empty, clickResetCameraOnEmpty: Binding.Empty }
-      : DefaultFocusLociBindings; }); });
+  $('#sv-mOn').addEventListener('click', () => { S.measure.on = !S.measure.on; S.measure.picks = []; if (S.measure.on) S.plugin.managers.structure.selection.clear(); render(); });
   $('#sv-mClear').addEventListener('click', () => run('Clearing…', clearMeasure));
   $('#sv-supRef').addEventListener('change', fillSupChains); $('#sv-supMov').addEventListener('change', fillSupChains);
   $('#sv-supGo').addEventListener('click', () => run('Superposing…', async () => {
@@ -578,7 +657,7 @@ function bind() {
     $('#sv-supRes').textContent = await superpose(a, $('#sv-supRefC').value, b, $('#sv-supMovC').value, $('#sv-supMethod').value);
     S.plugin.managers.camera.reset();
   }));
-  $('#sv-reset').addEventListener('click', () => S.plugin.managers.camera.reset());
+  $('#sv-reset').addEventListener('click', resetView);
   $('#sv-advanced').addEventListener('change', e => setRegions({ right: e.target.checked ? 'full' : 'hidden' }));
   $('#sv-seq').addEventListener('change', e => setRegions({ top: e.target.checked ? 'full' : 'hidden' }));
   $('#sv-png').addEventListener('click', () => run('Rendering image…', async () => {
@@ -606,6 +685,12 @@ async function start(opts) {
   S.plugin = S.viewer.plugin;
   S.plugin.representation.structure.themes.colorThemeRegistry.add(PlddtProvider);
   S.plugin.behaviors.interaction.click.subscribe(onClick);
+  // Mol*'s default: a click zooms onto the residue, narrows the camera depth and draws sticks
+  // around it; scrolling out then leaves most of the protein cut off. Here a click only selects.
+  await S.plugin.state.updateBehavior(FocusLoci, p => { p.bindings = Object.fromEntries(Object.keys(DefaultFocusLociBindings).map(k => [k, Binding.Empty])); });
+  S.plugin.managers.structure.selection.events.changed.subscribe(() => selBar());
+  // and no "focus" sticks + dashed contacts around a clicked residue (Mol* adds those by itself)
+  S.plugin.managers.structure.focus.behaviors.current.subscribe(v => { if (v) setTimeout(() => S.plugin.managers.structure.focus.clear(), 0); });
   applyScene();
   await setRegions({ left: 'hidden', right: 'hidden', top: 'full', bottom: 'hidden' });
   busy(false); render();

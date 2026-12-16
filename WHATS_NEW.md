@@ -1,3 +1,26 @@
+# v1.45 — groups by clicking in Structure; "How this tab works" for Compound
+
+**Structure**
+- **Click to select, then make a group.** A click selects the whole residue, Shift + click adds or
+  removes one, and selecting in the sequence works too. A green box in *Parts* shows what is
+  selected (e.g. *A:82, A:170*), with a name field, **Make group**, **Zoom to selection** and
+  **Clear selection**. Each group is its own part with Cartoon / Surface / Sticks / Spheres /
+  Labels and a colour; make as many as you like. Typing residues still works.
+- **Take these residues out of the chain** (tick box on a group): the chain stops drawing those
+  residues, so e.g. the chain stays cartoon while the epitope is only surface. Untick to give them
+  back. Kept in saved sessions.
+- **Clicking no longer zooms in.** Mol* used to jump to a clicked residue, add sticks and dashed
+  contacts around it and narrow the camera depth, so after zooming out most of the protein was
+  cut off. Now a click only selects, nothing in the distance is ever hidden, and **Reset view**
+  brings back the whole structure.
+
+**Compound**
+- **How this tab works**, at the top of the tab: opens as a page over the whole window with the
+  twelve steps done to every sample, in order — reading the file, UV and TIC background, the
+  integration window, purity and when it is called unreliable, how the peak and the spectrum are
+  chosen, protein or small molecule, the charge-state rules, mass and satellites, impurities,
+  picking by hand and the main figure. Close it with ✕, Esc or a click beside it.
+
 # v1.44 — main figure: m/z spectrum instead of the deconvolution
 
 **Compound**
