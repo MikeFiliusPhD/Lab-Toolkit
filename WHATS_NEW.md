@@ -1,3 +1,24 @@
+# v1.49 — small molecules in hand-picked peaks; UV ratio of picked peaks
+
+**Compound**
+- **Small molecules are now assigned in hand-picked windows too.** With two or more windows a
+  window was only searched for a charge series, so a small molecule said *no charge series found*
+  (one window used the small-molecule reading and worked). Now a window without a series is read
+  the same way as a single window: its ions are labelled ([M+H]⁺ 466.1 …), M is shown top right,
+  and the spectrum takes the whole row. A typed exact mass is used for window 1. The main figure
+  works for these samples too. A window with only 1+ ions is read the same way (it used to be
+  treated as a protein with one charge state); two or more charge states still mean deconvolution.
+- **UV area of each picked peak.** With two or more hand-picked windows the table and the report
+  now show how much UV each window holds: *Purity %* is window B's share of all UV peaks (it used
+  to show the purity of the peak the tool would have picked itself), with C, D … under it, and the
+  sample's row gives the ratio of the picked windows together, e.g. **B : C = 56 : 44 (UV 214)**.
+  The report's UV trace shows each band's share and the ratio in the corner. The areas are the UV
+  inside each window as drawn (moved by the UV→MS delay), at the wavelength used for the sample.
+  Without UV there is no ratio: TIC areas say little about amounts.
+- **Fixed: a chance pair of small ions read as a 2+/3+ series** (170.1 and 255.1 "were" 507.8 Da
+  while 214 and 514 were the real ions). A two-ion series at low charge must now include one of
+  the spectrum's main ions (≥ 25 % of the base peak).
+
 # v1.48 — Structure: a group is its own object
 
 **Structure**

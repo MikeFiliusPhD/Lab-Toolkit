@@ -2951,6 +2951,11 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
         if not mem:
             return False
         zt = max(mem.values())
+        if zt < 4 and len(mem) < 3:
+            # Two ions at low charge also agree by chance: on a small molecule's spectrum, 170.1
+            # and 255.1 "were" 3+ and 2+ of 507.8 while 214 and 514 stood tall beside them.
+            # Such a pair must hold one of the spectrum's main ions (≥ 25 % of the base peak).
+            return max(pk[j, 1] for j in mem) >= 0.25 * pk[:, 1].max()
         return zt < 4 or len(mem) >= max(3, -(-zt // 3))
 
     def zall(M):
@@ -3002,7 +3007,7 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
     return out, un
 
 
-def analyse_window(run, pk, proc, expected=None):
+def analyse_window(run, pk, proc, expected=None, mono=None):
     """Spectrum of one hand-picked window -> main species, its charge states, mass panel data."""
     mz, it = summed_spectrum(run, pk.lo, pk.hi)
     sp, un = ladder(mz, it, run.profile, expected)
@@ -3012,7 +3017,20 @@ def analyse_window(run, pk, proc, expected=None):
     # a guess that looks like a result). A mass typed for this peak would anchor it.
     out = {"mz": mz, "int": it, "species": sp, "main": main, "unassigned": un,
            "rt_lo": float(run.rt[pk.lo]), "rt_hi": float(run.rt[pk.hi]), "rt_apex": float(run.rt[pk.apex])}
+    if main is not None and {z for _, z, _ in main["ions"]} == {1}:
+        main = None                      # only 1+: that is a small molecule, not a series to deconvolute
+        out["main"] = None
     if main is None:
+        # No charge series: read it as a small molecule, the same way a single window is read
+        # (assign_small: [M+H]+, [M+2H]2+ ... that agree on one M, or the mass typed for it).
+        # Only when that finds nothing does the row say so.
+        M, hits, other = assign_small(mz, it, run.profile, mono,
+                                      min_rel=float(proc.get("adduct_min_rel", 0.05)))
+        if hits and M:
+            out["main"] = {"M": float(M), "small": True, "expected": bool(expected), "hits": hits,
+                           "ions": [(h[1], next((z for lab, n, add, z in ADDUCTS if lab == h[0]), 1), h[2]) for h in hits]}
+            out.update(found=float(M), zs=sorted({i[1] for i in out["main"]["ions"]}), small=True,
+                       ion_mz=float(hits[0][1]), ion_label=hits[0][0], calc_ion_mz=float(hits[0][3]) if mono else None)
         return out
     zs = sorted({z for _, z, _ in main["ions"]})
     if len(zs) >= 2:
@@ -3088,19 +3106,29 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
             ax.plot(t, 100 * yc / top, color=col, lw=lw)
             dly = float(uv.get("delay_min") or 0.0)
             dly = dly if abs(dly) < 0.5 else 0.0
+            placed_uv = []
             for i, w in enumerate(rows):
                 c = PEAK_COLOURS[i % len(PEAK_COLOURS)]
                 k = (t >= w["rt_lo"] - dly) & (t <= w["rt_hi"] - dly)
                 if k.any():
                     ax.fill_between(t[k], 0, 100 * yc[k] / top, color=c, alpha=0.25, lw=0)
                     j = int(np.argmax(np.where(k, yc, -np.inf)))
-                    ax.annotate(f"{i + 1}\n{t[j]:.2f} min", (t[j], 100 * yc[j] / top), xytext=(0, 2),
+                    pct = f"\n{w['uv_share']:.0f} %" if (w.get("uv_share") is not None and n > 1) else ""
+                    # neighbouring labels closer than ~8 % of the axis: the second one goes higher
+                    near = any(abs(t[j] - q) < 0.08 * (x1 - x0) for q in placed_uv)
+                    placed_uv.append(t[j])
+                    ax.annotate(f"{i + 1}\n{t[j]:.2f} min{pct}", (t[j], 100 * yc[j] / top),
+                                xytext=(0, 2 + (st["font_size"] * 3.6 if near else 0)),
                                 textcoords="offset points", ha="center", va="bottom", color=c,
                                 fontsize=st["font_size"] - 1, fontweight="bold")
-            ax.set_xlim(x0, x1); ax.set_ylim(-3, 135)
+            ax.set_xlim(x0, x1); ax.set_ylim(-3, 160 if len(placed_uv) > 1 else 135)
             ax.set_ylabel(f"A$_{{{uv['wl']}}}$ (%)"); ax.set_xlabel("Retention time (min)")
             ax.text(0.99, 0.94, f"UV {uv['wl']} nm", transform=ax.transAxes, ha="right", va="top",
                     fontsize=st["font_size"] - 1)
+            if n > 1 and all(w.get("uv_share") is not None for w in rows):
+                ax.text(0.99, 0.84, "picked peaks " + " : ".join(str(i + 1) for i in range(n)) + " = "
+                        + " : ".join(f"{w['uv_share']:.0f}" for w in rows) + " (UV area)",
+                        transform=ax.transAxes, ha="right", va="top", fontsize=st["font_size"] - 1.5)
             axes.append(ax)
         if show_tic:
             ax = fig.add_subplot(gs[r, :]); r += 1
@@ -3129,7 +3157,18 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
             ax.vlines(mz, 0, yy, color=col, lw=lw * 0.7)
         labs, ionpairs = [], []
         m_ = w.get("main")
-        if m_:
+        if m_ and m_.get("small"):
+            # small molecule: each ion with its name, M top right (as in the one-window report)
+            for lab_, x_, _c, _t in m_["hits"]:
+                k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
+                h = float(yy[k].max()) if k.any() else 0.0
+                t = ax.annotate(f"{x_:.{4 if run.profile else 1}f}\n{lab_}", (x_, h), xytext=(0, 2),
+                                textcoords="offset points", ha="center", va="bottom",
+                                fontsize=st["font_size"] - 2, linespacing=1.05, color=col)
+                labs.append(t)
+            ax.text(0.99, 0.95, f"M = {m_['M']:.{3 if run.profile else 2}f} Da", transform=ax.transAxes, ha="right",
+                    va="top", fontweight="bold", fontsize=st["font_size"] - 1)
+        elif m_:
             for (x_, z, _i) in m_["ions"]:
                 k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
                 h = float(yy[k].max()) if k.any() else 0.0
@@ -3257,21 +3296,44 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
         calc = (avg, "MW") if avg else ((mono, "exact") if mono else None)
     rows = []
     for k, pk in enumerate(peaks):
-        w = analyse_window(run, pk, proc, expected=(avg or (mono * 1.000632 if mono else None)) if k == 0 else None)
-        w["calc"] = calc if k == 0 else None
+        w = analyse_window(run, pk, proc, expected=(avg or (mono * 1.000632 if mono else None)) if k == 0 else None,
+                           mono=mono if k == 0 else None)
+        # a small molecule is compared with its exact mass, a protein with its MW
+        w["calc"] = (((mono, "exact") if mono else calc) if w.get("small") else calc) if k == 0 else None
         rows.append(w)
         mm = w.get("main")
         print(f"   peak {k + 1} {w['rt_lo']:.2f}-{w['rt_hi']:.2f} min: " +
-              (f"M {w['found']:.2f} Da from {', '.join(f'{z}+' for z in w.get('zs', []))}"
+              (f"small molecule, M {w['found']:.3f} Da ({', '.join(h[0].replace('$', '') + f' {h[1]:.2f}' for h in mm['hits'])})" if (mm and mm.get("small")) else
+               f"M {w['found']:.2f} Da from {', '.join(f'{z}+' for z in w.get('zs', []))}"
                + ("" if w.get("deconvoluted") else " (one charge state)") if mm else "no charge series"))
+    # UV area of each window (the band shifted by the UV→MS delay), as % of all UV peaks (the
+    # same total the purity uses) and as share of the picked windows together (they add to 100 %)
+    if uv and uv.get("peaks"):
+        t_, yc_ = np.asarray(uv["t"], float), np.clip(np.asarray(uv["y"], float) - np.asarray(uv["baseline"], float), 0, None)
+        dly = float(uv.get("delay_min") or 0.0); dly = dly if abs(dly) < 0.5 else 0.0
+        tot = sum(max(q.get("area", 0.0), 0.0) for q in uv["peaks"]) or None
+        areas = []
+        for w in rows:
+            k = (t_ >= w["rt_lo"] - dly) & (t_ <= w["rt_hi"] - dly)
+            areas.append(float(_trapz(yc_[k], t_[k])) if k.sum() > 1 else 0.0)
+        s_ = sum(areas)
+        for w, a in zip(rows, areas):
+            w["uv_pct"] = 100 * a / tot if tot else None
+            w["uv_share"] = 100 * a / s_ if s_ > 0 else None
+        print("   UV " + str(uv["wl"]) + " nm, picked windows: " + "; ".join(
+            f"{k + 1}: {w['uv_pct']:.1f} % of all UV, {w['uv_share']:.1f} % of the picked" for k, w in enumerate(rows)
+            if w.get("uv_pct") is not None))
     base = os.path.join(cfg["output"]["dir"], name)
     figs, boxes = make_figure_multi(name, run, rows, uv, cfg, base, read_meta_txt(path),
                                     x_range=sample.get("x_range"), panels=sample.get("window_panels"))
     w0 = rows[0]
+    small0 = bool(w0.get("small"))
     panel_ok = bool(w0.get("main")) and save_panel_data(
         cfg["output"]["dir"], name, run, run.bpc if proc["trace"].upper() == "BPC" else run.tic, proc["trace"],
-        uv, peaks[0], "mass", w0["mz"], w0["int"], found=w0.get("found"), zs=w0.get("zs"),
-        calc=calc[0] if calc else None, calc_label=calc[1] if calc else None)
+        uv, peaks[0], "mz" if small0 else "mass", w0["mz"], w0["int"], found=w0.get("found"),
+        zs=None if small0 else w0.get("zs"),
+        calc=calc[0] if calc else None, calc_label=calc[1] if calc else None,
+        ion_mz=w0.get("ion_mz"), calc_ion_mz=w0.get("calc_ion_mz"), ion_label=w0.get("ion_label"))
     out = []
     for k, w in enumerate(rows):
         cm = w.get("calc")
@@ -3286,9 +3348,15 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
                     "mass_calc_avg": sample.get("mass_avg") if k == 0 else None,
                     "mass_calc_mono": sample.get("mass_mono") if k == 0 else None,
                     "delta_da": None if d is None else round(d, 2), "peak": k + 1,
+                    "uv_window_pct": None if w.get("uv_pct") is None else round(w["uv_pct"], 2),
+                    "uv_share_pct": None if w.get("uv_share") is None else round(w["uv_share"], 1),
                     "figures": figs, **({"panel": panel_ok} if k == 0 else {}), **({"panel_boxes": boxes, "pages": max(b["page"] for b in boxes)}
                                         if (k == 0 and boxes) else {}),
                     **(uv_summary(uv) if (uv and k == 0) else {})})
+        if k == 0 and w.get("uv_pct") is not None:
+            # the purity of what you picked as peak 1, not of the peak the tool would have chosen
+            out[-1]["uv_purity_auto_pct"] = out[-1].get("uv_purity_pct")
+            out[-1]["uv_purity_pct"] = round(w["uv_pct"], 2)
     return out
 
 
@@ -3618,7 +3686,7 @@ def write_summary(allres, cfg):
     p = os.path.join(cfg["output"]["dir"], "summary.csv")
     keys = ["name", "file", "mode", "vendor", "instrument", "data", "rt_apex_min", "ms_area_pct",
             "uv_wavelength_nm", "uv_purity_pct", "uv_purity_is_lower_bound",
-            "labsolutions_purity_pct", "uv_ms_delay_s",
+            "labsolutions_purity_pct", "uv_ms_delay_s", "peak", "uv_window_pct", "uv_share_pct",
             "uv_baseline_mode", "uv_between_peaks_pct", "uv_snr",
             "charges", "mass_calc_avg", "mass_found_deconv", "mass_found_charge_mean",
             "mass_found_charge_sd", "mass_calc_mono", "mass_found_mono", "main_ion",

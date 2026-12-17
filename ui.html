@@ -1939,7 +1939,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.48 (2026-12-16)";
+const UI_VERSION = "1.49 (2026-12-17)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2679,10 +2679,12 @@ function drawBatch(){
     const sub = fn => mo.map(x => `<div class="small" style="color:var(--muted)">${fn(x)}</div>`).join("");
     const L = x => String.fromCharCode(65 + (x.peak || 1));       // A is the overview, B peak 1, C peak 2 …
     return `<tr data-prev="${i}"${bad?' style="background:#FFF7ED"':''}>
-      <td class="mono small">${esc(r.name||"")}${mo.length ? `<div class="small" style="color:var(--muted)">${mo.length + 1} peaks: ${["B"].concat(mo.map(L)).join(", ")}</div>` : ""}</td>
+      <td class="mono small">${esc(r.name||"")}${mo.length ? `<div class="small" style="color:var(--muted)">${mo.length + 1} peaks: ${["B"].concat(mo.map(L)).join(", ")}</div>` : ""}${
+        mo.length && r.uv_share_pct != null && mo.every(x => x.uv_share_pct != null)
+          ? `<div class="small" title="UV area inside each picked window; the picked windows together are 100 %">${["B"].concat(mo.map(L)).join(" : ")} = ${[r].concat(mo).map(x => Math.round(x.uv_share_pct)).join(" : ")} <span style="color:var(--muted)">(UV ${esc(String(r.uv_wavelength_nm||""))})</span></div>` : ""}</td>
       <td class="mono">${n2(r.rt_apex_min)}${sub(x => `${L(x)} ${n2(x.rt_apex_min)}`)}</td>
-      <td class="mono">${r.uv_purity_pct==null?"":"<strong>"+r.uv_purity_pct.toFixed(2)+"</strong>"}</td>
-      <td class="mono">${massOf(r)==null?"":(+massOf(r)).toFixed(2)}${sub(x => `${L(x)} ${massOf(x)==null ? "no series" : (+massOf(x)).toFixed(2)}`)}</td>
+      <td class="mono">${r.uv_purity_pct==null?"":"<strong>"+r.uv_purity_pct.toFixed(2)+"</strong>"}${sub(x => x.uv_window_pct == null ? "" : `${L(x)} ${x.uv_window_pct.toFixed(2)}`)}</td>
+      <td class="mono">${massOf(r)==null?"":(+massOf(r)).toFixed(2)}${sub(x => `${L(x)} ${massOf(x)==null ? "no mass found" : (+massOf(x)).toFixed(2)}`)}</td>
       <td class="mono">${deltaText(r)}</td>
       <td class="small">${f.map(x=>`<span style="color:${x.bad?"var(--orange)":"var(--muted)"}">${esc(x.t)}</span>`).join(", ")}</td>
     </tr>`;
