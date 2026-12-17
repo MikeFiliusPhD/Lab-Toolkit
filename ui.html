@@ -603,7 +603,7 @@
           <li><h4>Which peaks get a label</h4>Hover a spectrum (or deconvoluted panel) on the preview: a dashed line
             and a handle on its y axis show the label threshold. Drag the handle and let go: that sample is redrawn and
             every peak above the line gets its m/z (% of the tallest peak, 0.5–100 %). Each panel keeps its own value;
-            double-click the handle to go back to the Options value. <i>Show as exported</i> (top right) hides these
+            double-click the handle to go back to the Options value. <i>Show as exported</i> (next to <i>Make main figure</i>) hides these
             controls.</li>
           <li><h4>Main figure</h4><i>📄 Make main figure</i> redraws one sample for a paper from the data already found;
             nothing is processed again. Nature-size defaults (89 mm, 7 pt, 0.75 pt), exported as PDF, SVG and PNG at
@@ -668,13 +668,13 @@
         <span class="small mono" id="prevcount"></span>
         <span class="grow"></span>
         <span class="small" id="prevsummary"></span>
-        <label class="swx" title="Hide the editing controls (label thresholds, ✕) and see the figure exactly as it is saved"><input type="checkbox" id="p_exported"><span class="track"></span>Show as exported</label>
       </div>
       <div class="strip" id="strip"></div>
       <div class="mtool" id="mtool">
         <div class="row actbar">
           <button id="m_pick" class="tbtn" type="button" aria-expanded="false" title="Choose which part of the run goes into the report: drag bands on the TIC or UV">✋ Select peak by hand</button>
           <button id="pn_open" class="tbtn" type="button" hidden aria-expanded="false" title="A small figure for a paper: the TIC or UV with the mass as an inset, at Nature size (89 mm, 7 pt), as PDF/SVG/PNG">📄 Make main figure</button>
+          <label class="swx" style="margin-left:6px" title="Hide the editing controls (label thresholds, ✕) and see the figure exactly as it is saved"><input type="checkbox" id="p_exported"><span class="track"></span>Show as exported</label>
           <span class="small" id="m_state"></span>
           <span class="grow"></span>
           <span class="files small" id="files"></span>
@@ -1967,7 +1967,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.52 (2026-12-17)";
+const UI_VERSION = "1.53 (2026-12-17)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }

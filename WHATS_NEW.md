@@ -1,3 +1,8 @@
+# v1.53 — Show as exported moved
+
+**Compound**
+- *Show as exported* now sits in the bar with *Select peak by hand* and *Make main figure*.
+
 # v1.52 — label threshold dragged on the preview
 
 **Compound**
@@ -10,7 +15,7 @@
 - If *Label other m/z peaks* is switched off in Options, the handle says **off**; dragging it
   switches labels on for that sample only. (A remembered "off" in Options was why other ions
   could disappear from a figure without any sign on the figure.)
-- **Show as exported** (top right of the preview) hides every editing control (handles, ✕), so you
+- **Show as exported** (in the bar with *Select peak by hand* and *Make main figure*) hides every editing control (handles, ✕), so you
   see the figure exactly as it is saved.
 - The threshold now compares the peak's height **as drawn** with the tallest peak, so the line and
   the labels always agree. Ions down to 0.5 % are kept for labelling (they were cut at 5 %, so a
