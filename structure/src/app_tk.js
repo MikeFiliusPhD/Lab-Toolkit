@@ -275,11 +275,13 @@ async function addHandlePart(st, text, label, opts) {
   const part = newPart('handle', label || text, { kind: 'range', text }, text);
   const P = PRESETS[S.scene.preset];
   part.color = nextColour(st, P);
-  if (opts && opts.look) { part.origin = 'selection'; P.otherReps.forEach(r => part.reps[r] = true); part.labels = false; }
+  // a group made from a selection is its own object: its residues leave the chain (untick to overlay)
+  if (opts && opts.look) { part.origin = 'selection'; part.cut = true; P.otherReps.forEach(r => part.reps[r] = true); part.labels = false; }
   else { part.reps.sticks = true; part.labels = true; }
   presetFinish(part, P);
   st.parts.push(part); await syncPart(st, part);
   if (part.empty) { st.parts.pop(); throw new Error('No residues match ' + text); }
+  if (part.cut) await rebuildChains(st);
   if (!(opts && opts.noZoom)) focusExpr(st, parseSel(text), 8);
   return part;
 }
@@ -574,7 +576,7 @@ function partCard(st, part) {
    <button class="ic" title="Show/hide" data-act="vis" data-s="${st.id}" data-p="${part.id}">${part.visible ? '◉' : '○'}</button>
    ${part.role === 'handle' ? `<button class="ic" title="Remove" data-act="rm" data-s="${st.id}" data-p="${part.id}">✕</button>` : ''}</div>
   <div class="pinfo">${esc(part.info)}</div>
-  ${part.role === 'handle' ? `<label class="chk cutchk"><input type="checkbox" data-act="cut" data-s="${st.id}" data-p="${part.id}" ${part.cut ? 'checked' : ''}>Take these residues out of the chain</label>` : ''}
+  ${part.role === 'handle' ? `<label class="chk cutchk"><input type="checkbox" data-act="cut" data-s="${st.id}" data-p="${part.id}" ${part.cut ? 'checked' : ''} title="Ticked: an independent object, its residues leave the chain. Unticked: drawn on top of the chain. Removing the group always gives the residues back.">Own object (residues leave the chain; untick to overlay)</label>` : ''}
   <div class="row tgs">${tog('cartoon', 'Cartoon')}${tog('surface', 'Surface')}${tog('sticks', 'Sticks')}${tog('spheres', 'Spheres')}
    <button class="tg ${part.labels ? 'on' : ''}" data-act="lab" data-s="${st.id}" data-p="${part.id}">Labels</button></div>
   <div class="row"><label>Colour</label><select data-act="cmode" data-s="${st.id}" data-p="${part.id}">

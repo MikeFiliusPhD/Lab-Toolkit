@@ -1,3 +1,13 @@
+# v1.48 — Structure: a group is its own object
+
+**Structure**
+- **A group made from a selection now leaves its chain** (*Take these residues out of the chain* is
+  ticked by default). The chain and the group no longer draw the same residues, so each can be
+  styled on its own: e.g. chain as surface, residues 45–99 only as cartoon. The tick box is now
+  called **Own object**; untick it to draw the group on top of the chain instead (overlay).
+  Removing a group (✕) always gives its residues back to the chain. Groups typed as residues
+  (handle positions) stay on top.
+
 # v1.47 — Structure: groups match the look
 
 **Structure**
