@@ -1,3 +1,13 @@
+# v1.50 — other ions labelled in hand-picked small-molecule peaks
+
+**Compound**
+- In a hand-picked window read as a small molecule, the other ions are now labelled too (grey,
+  m/z only), as in the one-window report: e.g. 467.0 next to [M+H]⁺ 484.1. The threshold is the
+  existing setting *Label other m/z peaks in the spectrum — above 5 % of the base peak* (Figure
+  settings, 1–25 %).
+- With a typed mass that is not in the window, the row now says *no ion of the entered mass
+  (700.12 Da) in this window* instead of *no charge series found*.
+
 # v1.49 — small molecules in hand-picked peaks; UV ratio of picked peaks
 
 **Compound**

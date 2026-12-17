@@ -3026,8 +3026,10 @@ def analyse_window(run, pk, proc, expected=None, mono=None):
         # Only when that finds nothing does the row say so.
         M, hits, other = assign_small(mz, it, run.profile, mono,
                                       min_rel=float(proc.get("adduct_min_rel", 0.05)))
+        if mono and not hits:
+            out["missing_mass"] = float(mono)       # the typed mass is not in this spectrum: say so
         if hits and M:
-            out["main"] = {"M": float(M), "small": True, "expected": bool(expected), "hits": hits,
+            out["main"] = {"M": float(M), "small": True, "expected": bool(expected), "hits": hits, "other": other,
                            "ions": [(h[1], next((z for lab, n, add, z in ADDUCTS if lab == h[0]), 1), h[2]) for h in hits]}
             out.update(found=float(M), zs=sorted({i[1] for i in out["main"]["ions"]}), small=True,
                        ion_mz=float(hits[0][1]), ion_label=hits[0][0], calc_ion_mz=float(hits[0][3]) if mono else None)
@@ -3166,6 +3168,19 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
                                 textcoords="offset points", ha="center", va="bottom",
                                 fontsize=st["font_size"] - 2, linespacing=1.05, color=col)
                 labs.append(t)
+            # the other ions above the "Label other m/z peaks" threshold, grey, m/z only (as in the
+            # one-window report): a co-eluting compound or an impurity stays visible
+            if st.get("label_satellites", True):
+                cut = float(st.get("label_min_pct", 5.0)) / 100.0
+                top_ = max([c for _, c in m_.get("other", [])] + [h[2] for h in m_["hits"]] + [1e-12])
+                for x_, c_ in sorted(m_.get("other", []), key=lambda h: -h[1]):
+                    if c_ < cut * top_:
+                        continue
+                    k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
+                    h = float(yy[k].max()) if k.any() else 0.0
+                    labs.append(ax.annotate(f"{x_:.{4 if run.profile else 1}f}", (x_, h), xytext=(0, 1.5),
+                                            textcoords="offset points", ha="center", va="bottom",
+                                            fontsize=st["font_size"] - 2.5, color=st["satellite_color"]))
             ax.text(0.99, 0.95, f"M = {m_['M']:.{3 if run.profile else 2}f} Da", transform=ax.transAxes, ha="right",
                     va="top", fontweight="bold", fontsize=st["font_size"] - 1)
         elif m_:
@@ -3180,7 +3195,9 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
         if title:
             ax.set_title(title, loc="left", color=c, fontsize=st["font_size"], fontweight="bold")
         if not m_:
-            ax.text(0.99, 0.95, "no charge series found in this window", transform=ax.transAxes, ha="right",
+            msg = (f"no ion of the entered mass ({w['missing_mass']:.2f} Da) in this window" if w.get("missing_mass")
+                   else "no charge series found in this window")
+            ax.text(0.99, 0.95, msg, transform=ax.transAxes, ha="right",
                     va="top", color=st["problem_color"], fontsize=st["font_size"] - 1.5)
         return labs, ionpairs
 
