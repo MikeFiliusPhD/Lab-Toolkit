@@ -794,6 +794,14 @@ def render_session(s: Session, payload):
                 sample["rt_window"] = [a, b]
             except ValueError:
                 pass
+        # v1.52: label thresholds dragged on the preview: one for the sample, or one per window
+        v_ = _num(row.get("lblmin"))
+        if v_ is not None and 0 < v_ <= 100:
+            sample["label_min_pct"] = v_
+        lm_ = row.get("lblmins")
+        if wins and isinstance(lm_, list) and len(lm_) == len(wins):
+            sample["label_min_pcts"] = [(_num(x) if (_num(x) is not None and 0 < _num(x) <= 100) else None)
+                                        for x in lm_]
         xr = row.get("x_range")
         if isinstance(xr, (list, tuple)) and len(xr) == 2 and _num(xr[0]) is not None and _num(xr[1]) is not None:
             sample["x_range"] = sorted([_num(xr[0]), _num(xr[1])])

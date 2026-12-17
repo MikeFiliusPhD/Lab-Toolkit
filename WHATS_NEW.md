@@ -1,3 +1,21 @@
+# v1.52 — label threshold dragged on the preview
+
+**Compound**
+- **A label threshold per panel, on the preview itself.** Hover a spectrum: a dashed line and a
+  handle on the y axis show which peaks get their m/z. Drag the handle and let go: that sample is
+  redrawn, and every peak above the line is labelled (% of the tallest peak, 0.5–100 %). Each
+  hand-picked window has its own value; the Options setting stays the default for everything else.
+  Double-click the handle to go back to it. Arrow keys step it.
+- Works on the deconvoluted panel of a protein too (the satellite masses).
+- If *Label other m/z peaks* is switched off in Options, the handle says **off**; dragging it
+  switches labels on for that sample only. (A remembered "off" in Options was why other ions
+  could disappear from a figure without any sign on the figure.)
+- **Show as exported** (top right of the preview) hides every editing control (handles, ✕), so you
+  see the figure exactly as it is saved.
+- The threshold now compares the peak's height **as drawn** with the tallest peak, so the line and
+  the labels always agree. Ions down to 0.5 % are kept for labelling (they were cut at 5 %, so a
+  lower threshold showed nothing new); which ions are assigned, and M, are unchanged.
+
 # v1.51 — small molecules seen only as [M+Na]⁺
 
 **Compound**

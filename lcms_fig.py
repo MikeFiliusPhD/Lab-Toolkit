@@ -1182,6 +1182,12 @@ def make_figure(res, cfg, out_base):
     sync_ion_labels(ionpairsB)
     if axC is not None:
         hid += declutter(axC, labelsC, fixed=1, obstacles=[t.xy for t in labelsC])
+        if deconv:     # v1.52: the threshold handle on the deconvoluted panel in the preview
+            yl = axC.get_ylim()[1]
+            res["label_handles"] = [{"page": 1, "row": 0, "box": _axbox(axC),
+                                     "full": (100.0 / yl) if st["normalize"] else 1 / 1.28,
+                                     "pct": float(st.get("label_min_pct", 5.0)),
+                                     "on": bool(st["label_satellites"]), "own": bool(st.get("_label_own"))}]
     for h in hid:
         print(f"      (label not drawn, no free space: {h}; see summary table)")
     _apply_x_range(fig, res.get("x_range"))
@@ -2075,7 +2081,11 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
     tol = 0.02 if profile else 0.3
     table = ADDUCTS_TYPED if (mono or avg) else ADDUCTS
     cm, ci = sticks(mz, it, profile)
-    keep = ci >= min_rel * ci.max()
+    # v1.52: the unassigned ions are kept down to 0.5 % (the lowest label threshold the preview
+    # handle allows); the adducts are still matched only among ions above min_rel, so M and the
+    # assignments do not change. Dropping a small ion never changes whether a bigger one is an
+    # isotope (only a bigger ion can make one an isotope), so the two lists agree above min_rel.
+    keep = ci >= min(min_rel, 0.005) * ci.max()
     cm, ci = cm[keep], ci[keep]
     # drop isotope peaks (+1.003/z, +2.007/z of a more intense ion)
     iso = np.zeros(len(cm), bool)
@@ -2085,7 +2095,10 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
         for z in (1, 2):
             for k in (1, 2, 3):
                 iso |= (np.abs(cm - cm[i] - k * 1.00336 / z) < tol + 0.05) & (ci < ci[i])
-    ions = [(m, c) for m, c, s_ in zip(cm, ci, iso) if not s_]
+    ions_all = [(m, c) for m, c, s_ in zip(cm, ci, iso) if not s_]
+    ions = [(m, c) for m, c in ions_all if c >= min_rel * ci.max()]
+    big = ci >= min_rel * ci.max()                # the charge prior sees what it always saw
+    cmp_, cip_ = cm[big], ci[big]
 
     def score(M, tol_=None):
         tl = tol if tol_ is None else tol_
@@ -2097,7 +2110,7 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
                 k = max(j, key=lambda k: ions[k][1])
                 hits.append((lab, ions[k][0], ions[k][1], target))
         w = sum(h[2] for h in hits) * (1 + 0.5 * (len(hits) > 1))
-        return w * _charge_prior(M, hits, cm, ci, tol), hits
+        return w * _charge_prior(M, hits, cmp_, cip_, tol), hits
 
     if not mono and avg:
         # matched on the MW: wide window, then M from the strongest matched ion (an exact mass)
@@ -2108,10 +2121,10 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
             M = (mobs * z - add) / n
             _, hits = score(M)
             used = {round(h[1], 3) for h in hits}
-            return M, hits, [(m, c) for m, c in ions if round(m, 3) not in used]
+            return M, hits, [(m, c) for m, c in ions_all if round(m, 3) not in used]
         print(f"   no ion of the entered MW ({avg:g}) in this spectrum (checked [M+H]+, [M+Na]+, [M+K]+, "
               f"[M+NH4]+, dimers, ± {max(tol, 0.6):g})")
-        return avg, [], ions
+        return avg, [], ions_all
     if mono:
         M = mono
         _, hits = score(M)
@@ -2136,7 +2149,7 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
             M = mh[1] - PROTON
             _, hits = score(M)
     used = {round(h[1], 3) for h in hits}
-    other = [(m, c) for m, c in ions if round(m, 3) not in used]
+    other = [(m, c) for m, c in ions_all if round(m, 3) not in used]
     return M, hits, other
 
 
@@ -2178,9 +2191,12 @@ def draw_ms_small(ax, res, st):
         # Everything above the threshold, not "the top 4 above the threshold". The cap
         # was invisible: on a crude with six real impurity ions it silently dropped two,
         # and which two depended on the noise.
+        # v1.52: compared with the stick as plotted (% of the tallest), so the line dragged on
+        # the preview and the labels agree. Cluster sums could pass the cut while the stick
+        # itself sat below the line.
         cut = float(st.get("label_min_pct", 5.0)) / 100.0
         for m, c in sorted(res["other_ions"], key=lambda h: -h[1]):
-            if c < cut * mx:
+            if at(m) < cut * yB.max():
                 continue
             labels.append(ax.annotate(f"{m:.{d}f}", (m, at(m)), xytext=(0, 1.5),
                                       textcoords="offset points", ha="center", va="bottom",
@@ -2195,6 +2211,7 @@ def draw_ms_small(ax, res, st):
         head = 1.5 if st["label_assignments"] else 1.38
     _p = 0.03 * (mzr[1] - mzr[0])                 # a peak at the scan edge stays visible
     ax.set_xlim(mzr[0] - _p, mzr[1] + _p); ax.set_ylim(0, (yB.max()) * head)
+    res["_thr_full"] = 1.0 / head                  # where 100 % of the tallest peak sits, in axes height
     ax.set_xlabel("m/z", style="italic"); ax.set_ylabel(lab)
     if st["show_result_box"]:
         lines = []
@@ -2294,6 +2311,17 @@ def draw_tic(ax, res, st, label_main=True):
                 linespacing=1.15, fontsize=st["font_size"] - 2, color=st["satellite_color"])
 
 
+def thr_of(w, st):
+    """Label threshold in % of the tallest peak: the one dragged on the preview, else Options."""
+    v = w.get("label_min_pct")
+    return float(v if v is not None else st.get("label_min_pct", 5.0))
+
+
+def _axbox(ax):
+    p_ = ax.get_position()
+    return [round(v, 4) for v in (p_.x0, p_.y0, p_.x1, p_.y1)]
+
+
 def make_figure_small(res, cfg, out_base):
     st = cfg["style"]
     setup_style(st)
@@ -2357,6 +2385,9 @@ def make_figure_small(res, cfg, out_base):
             labels_uv.insert(0, labels_uv.pop(main_i[0]))
         hid += declutter(axes[0], labels_uv, fixed=1 if main_i else 0, obstacles=[t.xy for t in labels_uv])
     hid += declutter(axM, labels_ms, obstacles=[t.xy for t in labels_ms])
+    res["label_handles"] = [{"page": 1, "row": 0, "box": _axbox(axM), "full": res.get("_thr_full", 1 / 1.5),
+                             "pct": float(st.get("label_min_pct", 5.0)), "on": bool(st["label_satellites"]),
+                             "own": bool(st.get("_label_own"))}]
     for ax, labs in zip(imp_axes, labels_imp):
         hid += declutter(ax, labs, fixed=1, obstacles=[t.xy for t in labs])
     for h in hid:
@@ -2658,7 +2689,7 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
         "deconv_charges": "+".join(f"{z}+" for z in dec["zs"]) if dec else None,
         "ions": [{"ion": strip(h[0]), "mz": round(h[1], 4), "calc_mz": round(h[3], 4),
                   "rel_pct": round(100 * h[2] / it.max(), 1)} for h in ions],
-        "figures": figs,
+        "figures": figs, "label_handles": res.get("label_handles"),
         "impurities": [{"uv_rt": round(i["uv_rt"], 3), "area_pct": round(i["area_pct"], 2),
                         "from_ms": bool(i.get("from_ms")),
                         "ions": [{"mz": round(j["mz"], 4), "rel_pct": round(100 * j["rel"], 1),
@@ -2687,6 +2718,15 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
 def process_sample(sample: dict, cfg: dict, deltas) -> list[dict]:
     proc = deep_update(cfg["processing"], sample.get("processing", {}))
     style = deep_update(cfg["style"], sample.get("style", {}))
+    # v1.52: a threshold dragged on this sample's preview (whole sample), which also switches
+    # the labels on for it; the Options value stays the default for every other sample
+    if sample.get("label_min_pct") is not None:
+        style = dict(style, label_min_pct=float(sample["label_min_pct"]), label_satellites=True, _label_own=True)
+    # satellites are searched down to the label threshold, so lowering it can show more of them
+    # (they were only searched down to 5 %, so a lower threshold showed nothing new)
+    lm = float(style.get("label_min_pct", 5.0)) / 100.0
+    if lm < float(proc.get("satellite_min_rel", 0.05)):
+        proc = dict(proc, satellite_min_rel=lm, max_satellites=max(int(proc.get("max_satellites", 6)), 12))
     scfg = dict(cfg, processing=proc, style=style)
     path = sample["file"]
     print(f"\n== {path}")
@@ -2858,7 +2898,7 @@ def process_sample(sample: dict, cfg: dict, deltas) -> list[dict]:
                             "rel_pct": round(100 * s_["rel"], 1), "match": s_["match"]} for s_ in sats],
             "per_charge": [{"z": r["z"], "mz": round(r["mz_centroid"], 4), "mass": round(r["mass"], 2)}
                            for r in charges],
-            "figures": figs,
+            "figures": figs, "label_handles": res.get("label_handles"),
             "mode": "peptide",
         }
         summary["areas"] = [{"mass": round(a["mass"], 2),
@@ -3211,14 +3251,15 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
                 labs.append(t)
             # the other ions above the "Label other m/z peaks" threshold, grey, m/z only (as in the
             # one-window report): a co-eluting compound or an impurity stays visible
-            if st.get("label_satellites", True):
-                cut = float(st.get("label_min_pct", 5.0)) / 100.0
-                top_ = max([c for _, c in m_.get("other", [])] + [h[2] for h in m_["hits"]] + [1e-12])
+            # v1.52: compared with the height as plotted (% of the tallest peak), so the dragged
+            # line on the preview and the labels agree: every peak above the line is labelled
+            if w.get("label_min_pct") is not None or st.get("label_satellites", True):
+                pct_ = thr_of(w, st)
                 for x_, c_ in sorted(m_.get("other", []), key=lambda h: -h[1]):
-                    if c_ < cut * top_:
-                        continue
                     k = np.abs(mz - x_) < (0.05 if run.profile else 0.5)
                     h = float(yy[k].max()) if k.any() else 0.0
+                    if h < pct_:
+                        continue
                     labs.append(ax.annotate(f"{x_:.{4 if run.profile else 1}f}", (x_, h), xytext=(0, 1.5),
                                             textcoords="offset points", ha="center", va="bottom",
                                             fontsize=st["font_size"] - 2.5, color=st["satellite_color"]))
@@ -3321,8 +3362,13 @@ def make_figure_multi(name, run, rows, uv, cfg, out_base, meta=None, calc=None, 
         for (i, axs, axm, labs, pairs, spec_on, mass_on) in rowaxes:
             bb = lambda a: None if a is None else [round(v, 4) for v in (a.get_position().x0, a.get_position().y0,
                                                                          a.get_position().x1, a.get_position().y1)]
+            m_i = rows[i].get("main")
             boxes.append({"peak": i + 1, "page": pg + 1, "spec": bb(axs), "mass": bb(axm),
-                          "mass_available": bool(has_mass(rows[i]))})
+                          "mass_available": bool(has_mass(rows[i])),
+                          **({"thr": {"full": 100.0 / 132.0, "pct": thr_of(rows[i], st),
+                                      "on": rows[i].get("label_min_pct") is not None or bool(st.get("label_satellites", True)),
+                                      "own": rows[i].get("label_min_pct") is not None}}
+                             if (axs is not None and m_i and m_i.get("small")) else {})})
         figs.append(fig)
 
     paths = []
@@ -3358,6 +3404,9 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
                            mono=mono if k == 0 else None, avg=avg if k == 0 else None)
         # a small molecule is compared with its exact mass, a protein with its MW
         w["calc"] = (((mono, "exact") if mono else calc) if w.get("small") else calc) if k == 0 else None
+        # v1.52: the label threshold dragged on this window's spectrum in the preview (None: Options)
+        lp = (sample.get("label_min_pcts") or [None] * len(peaks))
+        w["label_min_pct"] = lp[k] if k < len(lp) else None
         rows.append(w)
         mm = w.get("main")
         print(f"   peak {k + 1} {w['rt_lo']:.2f}-{w['rt_hi']:.2f} min: " +

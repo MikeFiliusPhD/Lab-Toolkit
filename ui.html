@@ -441,6 +441,27 @@
   .prevov .padd{border:1px dashed #8A9099;background:#fff;color:#3C424A;border-radius:12px;padding:4px 10px}
   .prevov .padd:hover{border-color:var(--blue);color:var(--blue)}
   #prevmore .pvbox{margin-top:14px}
+  /* v1.52: label threshold per spectrum panel; only while hovering it (or dragging), never "as exported" */
+  .prevov .thz{position:absolute;pointer-events:auto}
+  .prevov .thz .thm{position:absolute;left:62px;right:0;opacity:0;transition:opacity .12s;pointer-events:none}
+  .prevov .thz:hover .thm,.prevov .thz.drag .thm,.prevov .thz:focus-within .thm{opacity:1}
+  .prevov .thz .thl{border-top:1.5px dashed var(--blue);height:0}
+  .prevov .thz .ths{background:var(--blue);opacity:.06;position:absolute;left:0;right:0;bottom:0}
+  .prevov .thz .thg{position:absolute;left:-60px;transform:translate(0,-50%);pointer-events:auto;cursor:ns-resize;
+    background:var(--blue);color:#fff;border:none;border-radius:10px;padding:2px 0;width:52px;text-align:center;
+    font:600 11px ui-monospace,Menlo,monospace;touch-action:none}
+  .prevov .thz .thg.off{background:#8A9099}
+  .prevov .thz .thg::after{content:"";position:absolute;right:-8px;top:50%;width:9px;height:9px;margin-top:-5.5px;
+    border-radius:50%;background:inherit;border:2px solid #fff}
+  .prevov .thz .thn{position:absolute;left:6px;transform:translate(0,-100%);font-size:11px;color:var(--blue);white-space:nowrap;margin-top:-2px;padding:0 4px;background:rgba(255,255,255,.9);border-radius:3px}
+  #previewcard.exported .prevov{display:none}
+  .swx{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;user-select:none}
+  .swx input{position:absolute;opacity:0;width:1px;height:1px}
+  .swx .track{width:34px;height:20px;border-radius:10px;background:#CBD2DA;position:relative;transition:background .15s}
+  .swx .track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+  .swx input:checked + .track{background:var(--blue)}
+  .swx input:checked + .track::after{left:16px}
+  .swx input:focus-visible + .track{outline:2px solid var(--blue);outline-offset:2px}
   .mlockbtn{border-color:#2E7D32;color:#2E7D32}
   #m_traces .seg{white-space:nowrap;padding:4px 10px}
   #m_svg .tr{fill:none;stroke:#222;stroke-width:1.2;vector-effect:non-scaling-stroke}
@@ -579,6 +600,11 @@
             ≥ 0.5 % gets its own background-subtracted spectrum in an extra row.</li>
           <li><h4>By hand</h4><i>✋ Select peak by hand</i> replaces steps 6–7 with your own windows: one report per sample,
             one lettered row per window (A is the overview). <i>Lock and next</i> keeps a sample exactly as it is.</li>
+          <li><h4>Which peaks get a label</h4>Hover a spectrum (or deconvoluted panel) on the preview: a dashed line
+            and a handle on its y axis show the label threshold. Drag the handle and let go: that sample is redrawn and
+            every peak above the line gets its m/z (% of the tallest peak, 0.5–100 %). Each panel keeps its own value;
+            double-click the handle to go back to the Options value. <i>Show as exported</i> (top right) hides these
+            controls.</li>
           <li><h4>Main figure</h4><i>📄 Make main figure</i> redraws one sample for a paper from the data already found;
             nothing is processed again. Nature-size defaults (89 mm, 7 pt, 0.75 pt), exported as PDF, SVG and PNG at
             exactly the size you set.</li>
@@ -642,6 +668,7 @@
         <span class="small mono" id="prevcount"></span>
         <span class="grow"></span>
         <span class="small" id="prevsummary"></span>
+        <label class="swx" title="Hide the editing controls (label thresholds, ✕) and see the figure exactly as it is saved"><input type="checkbox" id="p_exported"><span class="track"></span>Show as exported</label>
       </div>
       <div class="strip" id="strip"></div>
       <div class="mtool" id="mtool">
@@ -768,6 +795,7 @@
       <div class="small" style="margin:0 0 8px 22px">With two or more charge states. With one, the same
         peak is put on a mass axis and labelled "from [M+H]⁺ only".</div>
       <label class="chk" id="w_sat"><input type="checkbox" id="o_sat" checked>Label other m/z peaks in the spectrum</label>
+      <div class="small" style="margin:0 0 4px 22px">The default for every sample. Per panel: drag the threshold handle on the preview.</div>
       <div id="satrow" style="margin:2px 0 8px 22px">
         <div class="row"><span class="small">above</span><span class="grow"></span><span class="mono small" id="p_lblmin_v">5 %</span><span class="small">&nbsp;of the base peak</span></div>
         <input type="range" id="p_lblmin" min="1" max="25" step="1" value="5" style="width:100%">
@@ -1939,7 +1967,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.51 (2026-12-17)";
+const UI_VERSION = "1.52 (2026-12-17)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -3085,12 +3113,13 @@ $("#m_pick").onclick = () => {
   if(!$("#m_panel").hidden){ $("#m_panel").hidden = true; mState(); return; }
   pnClose(); mOpen();
 };
-$("#m_auto").onclick = () => { const s = curSample(); if(!s) return; s.windows = null; s.panels = null; MT.reseed = true; mRedo(s); };
+$("#m_auto").onclick = () => { const s = curSample(); if(!s) return; s.windows = null; s.panels = null; s.lblmins = null; MT.reseed = true; mRedo(s); };
 $("#m_apply").onclick = () => {
   const s = curSample(); if(!s) return;
   if(MT.file === s.file && !MT.auto){
     if(!MT.wins.length){ status("no window left — drag across a peak, or press Back to automatic"); return; }
     s.windows = MT.wins.map(w => w.slice());
+    if(s.lblmins && s.lblmins.length !== s.windows.length) s.lblmins = null;   // per-window thresholds follow the windows
   }
   mRedo(s);
 };
@@ -3105,6 +3134,7 @@ function prevOverlay(r){
     `<div class="pvbox"><img src="/api/file${q({name:n})}&t=${Date.now()}" alt="figure page ${k+2}"><div class="prevov"></div></div>`).join("");
   $("#prevmore").querySelectorAll("img").forEach(i => imgs.push(i));
   imgs.forEach(i => { const ov = i.nextElementSibling; if(ov) ov.innerHTML = ""; });
+  thrHandles(r, s, head, imgs);
   if(!head || !s || s.locked || !s.windows || head.panel_boxes.length !== s.windows.length) return;
   const n = s.windows.length;
   head.panel_boxes.forEach(b => {
@@ -3132,6 +3162,86 @@ function prevOverlay(r){
     mRedo(s);
   }); });
 }
+
+// v1.52: the label threshold of each spectrum (or deconvoluted) panel, dragged on the preview.
+// Hover a panel: a dashed line at the threshold and a handle on the y axis. Drag, let go: that sample
+// is redrawn and every peak above the line gets its m/z. Double-click the handle: back to the Options
+// value. One value per sample (s.lblmin), or per hand-picked window (s.lblmins).
+const fmtPct = v => (v < 10 ? (+v.toFixed(1)).toString() : Math.round(v).toString()) + " %";
+function thrHandles(r, s, head, imgs){
+  if(!s || s.locked) return;
+  const n = s.windows ? s.windows.length : 0;
+  const list = [];
+  if(head && head.panel_boxes && n && head.panel_boxes.length === n)
+    head.panel_boxes.forEach(b => { if(b.thr && b.spec) list.push({page:b.page, box:b.spec, ...b.thr, win:b.peak - 1}); });
+  else (r.label_handles || []).forEach(h => list.push({...h, win:-1}));
+  list.forEach(h => {
+    const img = imgs[h.page - 1]; if(!img) return;
+    const ov = img.nextElementSibling; if(!ov) return;
+    const [x0, y0, x1, y1] = h.box;
+    const z = document.createElement("div");
+    z.className = "thz";
+    // the hover zone is the axes plus 62 px to the left, where the handle sits on the y axis
+    z.style.cssText = `left:calc(${(x0*100).toFixed(2)}% - 62px);width:calc(${((x1-x0)*100).toFixed(2)}% + 62px);`
+                    + `top:${((1-y1)*100).toFixed(2)}%;height:${((y1-y0)*100).toFixed(2)}%`;
+    const on = h.on !== false;
+    z.innerHTML = `<div class="thm" style="top:0;bottom:0"><div class="ths"></div><div class="thl" style="position:absolute;left:0;right:0"></div>
+      <div class="thn"></div><button type="button" class="thg${on ? "" : " off"}" role="slider" aria-valuemin="0.5" aria-valuemax="100"
+      aria-label="Label threshold: peaks above this % of the tallest get their m/z" title="Drag: label every peak above the line (% of the tallest). Arrow keys: step. Double-click: back to the Options value."></button></div>`;
+    ov.appendChild(z);
+    const thm = z.querySelector(".thm"), g = z.querySelector(".thg"), ln = z.querySelector(".thl"),
+          sh = z.querySelector(".ths"), nt = z.querySelector(".thn");
+    // y of a value: the panel's 100 % sits at h.full of the axes height
+    const yOf = v => (1 - Math.min(1, h.full * v / 100)) * 100;
+    let live = h.pct;
+    const paint = (v, moving) => {
+      const y = yOf(v) + "%";
+      ln.style.top = y; g.style.top = y; nt.style.top = y; sh.style.top = y;
+      g.textContent = (on || moving) ? fmtPct(v) : "off";
+      g.classList.toggle("off", !on && !moving);
+      g.setAttribute("aria-valuenow", v.toFixed(1));
+      nt.textContent = moving ? "let go to redraw" : (on ? (h.own ? "this panel's threshold" : "threshold from Options")
+                                                     : "labels off in Options: drag to label this panel");
+    };
+    paint(live, false);
+    const valAt = cy => {
+      const b = thm.getBoundingClientRect();
+      const frac = 1 - (cy - b.top) / b.height;              // 0 at the axis, 1 at its top
+      const v = 100 * frac / h.full;
+      return Math.max(0.5, Math.min(100, v < 10 ? Math.round(v * 2) / 2 : Math.round(v)));
+    };
+    const commit = v => {
+      if(h.win >= 0){
+        if(!s.lblmins || s.lblmins.length !== n) s.lblmins = s.windows.map(() => null);
+        s.lblmins[h.win] = v;
+      } else s.lblmin = v;
+      mRedo(s);
+    };
+    g.addEventListener("pointerdown", e => {
+      e.preventDefault(); g.setPointerCapture(e.pointerId); z.classList.add("drag");
+      const move = ev => { live = valAt(ev.clientY); paint(live, true); };
+      const up = ev => {
+        g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+        z.classList.remove("drag");
+        if(Math.abs(live - h.pct) > 1e-9 || !on) commit(live); else paint(live, false);
+      };
+      g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+    });
+    g.addEventListener("keydown", e => {
+      if(e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      const st = live < 10 ? 0.5 : 2;
+      live = Math.max(0.5, Math.min(100, live + (e.key === "ArrowUp" ? st : -st)));
+      paint(live, true);
+      clearTimeout(g._t); g._t = setTimeout(() => commit(live), 600);    // a pause after the last step redraws
+    });
+    g.addEventListener("dblclick", () => {
+      if(h.win >= 0){ if(s.lblmins) s.lblmins[h.win] = null; } else delete s.lblmin;
+      mRedo(s);
+    });
+  });
+}
+$("#p_exported").addEventListener("change", e => $("#previewcard").classList.toggle("exported", e.target.checked));
 
 // Redo ONE sample with its own windows; every other result stays as it is.
 async function mRedo(s){
