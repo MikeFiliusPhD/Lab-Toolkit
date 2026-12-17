@@ -1,3 +1,18 @@
+# v1.51 — small molecules seen only as [M+Na]⁺
+
+**Compound**
+- **With a mass typed in, sodium, potassium and dimer ions are recognised**: [M+Na]⁺, [M+K]⁺,
+  [2M+H]⁺, [2M+Na]⁺ and [M+H+Na]²⁺, besides [M+H]⁺, [M+2H]²⁺, [M+3H]³⁺. A compound that only
+  flies as its sodium adduct is now found and labelled (KD019, an NHS ester of exact mass 340.11:
+  [M+Na]⁺ 363.0 and [2M+Na]⁺ 703.1; it used to read the fragment at 226.0 as [M+H]⁺ of
+  225.01 Da). Without a typed mass only the protonated ions are searched, as before: then
+  [M+H]⁺ with [M+Na]⁺ cannot be told from [2M+H]⁺ with [2M+Na]⁺ of half the mass.
+- **A typed MW is used for small molecules too** (it was only used for proteins): the ions are
+  matched with a wider window (± 0.6, since the MW can sit 0.3–0.4 above the exact mass) and M is
+  then taken from the matched ion. The exact mass or a formula is still better.
+- In a hand-picked window, the typed compound found as a small molecule now wins over an
+  unrelated charge series (the same file read "728.5 Da from 2+, 3+").
+
 # v1.50 — other ions labelled in hand-picked small-molecule peaks
 
 **Compound**

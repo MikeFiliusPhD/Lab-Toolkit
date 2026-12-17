@@ -1929,6 +1929,17 @@ def draw_uv_panel(ax, uv, st):
 ADDUCTS = [  # label, n·M, added mass, charge
     ("[M+H]$^+$", 1, PROTON, 1), ("[M+2H]$^{2+}$", 1, 2 * PROTON, 2), ("[M+3H]$^{3+}$", 1, 3 * PROTON, 3),
 ]
+# With a mass typed in, the ions are MATCHED to it, not searched for: then Na+, K+, NH4+ and the
+# dimers are safe to name (an ion at exactly M + 22.989 is [M+Na]+ of the compound you said it is).
+# Without a mass they stay out of the search: [M+H]+ with [M+Na]+ reads the same as [2M+H]+ with
+# [2M+Na]+ of half the mass, so naming them would be a guess (v1.30 rule).
+ADDUCTS_TYPED = ADDUCTS + [
+    # NH4+ is left out: +18.03 on a quad cannot be told from +H2O (+18.01), and the lab's formic
+    # acid eluents carry no ammonium, so it would mostly name a water adduct or a second compound
+    ("[M+Na]$^+$", 1, 22.98922, 1), ("[M+K]$^+$", 1, 38.96316, 1),
+    ("[2M+H]$^+$", 2, PROTON, 1), ("[2M+Na]$^+$", 2, 22.98922, 1), ("[M+H+Na]$^{2+}$", 1, PROTON + 22.98922, 2),
+]
+ADDUCT_Z = {lab: z for lab, n, add, z in ADDUCTS_TYPED}
 
 
 def cluster_sticks(mz, it, tol, max_width=0.8):
@@ -2054,9 +2065,15 @@ def _charge_prior(M, hits, cm, ci, tol):
     return f
 
 
-def assign_small(mz, it, profile, mono=None, min_rel=0.005):
-    """Find M (or use calc. mono) and label adduct ions. Returns (M, assigned list, unassigned list)."""
+def assign_small(mz, it, profile, mono=None, min_rel=0.005, avg=None):
+    """Find M (or use calc. mono) and label adduct ions. Returns (M, assigned list, unassigned list).
+
+    With a typed exact mass (mono) the ions are matched against the full adduct list (Na+, K+,
+    NH4+, dimers too). With only a typed MW (avg; the average mass of a molecule with Br or Cl can
+    sit 0.4 Da above its exact mass) they are matched with a wider window, and M is then taken
+    from the matched ion itself."""
     tol = 0.02 if profile else 0.3
+    table = ADDUCTS_TYPED if (mono or avg) else ADDUCTS
     cm, ci = sticks(mz, it, profile)
     keep = ci >= min_rel * ci.max()
     cm, ci = cm[keep], ci[keep]
@@ -2070,17 +2087,31 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005):
                 iso |= (np.abs(cm - cm[i] - k * 1.00336 / z) < tol + 0.05) & (ci < ci[i])
     ions = [(m, c) for m, c, s_ in zip(cm, ci, iso) if not s_]
 
-    def score(M):
+    def score(M, tol_=None):
+        tl = tol if tol_ is None else tol_
         hits = []
-        for lab, n, add, z in ADDUCTS:
+        for lab, n, add, z in table:
             target = (n * M + add) / z
-            j = [k for k, (m, c) in enumerate(ions) if abs(m - target) <= tol * (1 if z == 1 else 0.6)]
+            j = [k for k, (m, c) in enumerate(ions) if abs(m - target) <= tl * (1 if z == 1 else 0.6)]
             if j:
                 k = max(j, key=lambda k: ions[k][1])
                 hits.append((lab, ions[k][0], ions[k][1], target))
         w = sum(h[2] for h in hits) * (1 + 0.5 * (len(hits) > 1))
         return w * _charge_prior(M, hits, cm, ci, tol), hits
 
+    if not mono and avg:
+        # matched on the MW: wide window, then M from the strongest matched ion (an exact mass)
+        _, hits0 = score(avg, max(tol, 0.6))
+        if hits0:
+            lab, mobs, c, _t = max(hits0, key=lambda h: h[2])
+            n, add, z = next((n, add, z) for l_, n, add, z in table if l_ == lab)
+            M = (mobs * z - add) / n
+            _, hits = score(M)
+            used = {round(h[1], 3) for h in hits}
+            return M, hits, [(m, c) for m, c in ions if round(m, 3) not in used]
+        print(f"   no ion of the entered MW ({avg:g}) in this spectrum (checked [M+H]+, [M+Na]+, [M+K]+, "
+              f"[M+NH4]+, dimers, ± {max(tol, 0.6):g})")
+        return avg, [], ions
     if mono:
         M = mono
         _, hits = score(M)
@@ -2093,7 +2124,7 @@ def assign_small(mz, it, profile, mono=None, min_rel=0.005):
     else:
         best = (-1, None, [])
         for m, c in sorted(ions, key=lambda x: -x[1])[:5]:
-            for lab, n, add, z in ADDUCTS:
+            for lab, n, add, z in table:
                 M = (m * z - add) / n
                 sc, hits = score(M)
                 bonus = 1.2 if lab.startswith("[M+H]") else 1.0      # prefer [M+H]+ as base ion
@@ -2589,7 +2620,8 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
     proc = cfg["processing"]
     mono = sample.get("mass_mono") if k == 0 else None
     M, ions, other = assign_small(mz, it, run.profile, mono,
-                                  min_rel=float(proc.get("adduct_min_rel", 0.05)))
+                                  min_rel=float(proc.get("adduct_min_rel", 0.05)),
+                                  avg=(sample.get("mass_avg") if (k == 0 and not mono) else None))
     lo_, hi_ = run.scan_window
     dec = small_deconv(mz, it, run.profile, M, ions, proc) if cfg["style"].get("show_deconv", True) else None
     res = {"name": tag, "profile": run.profile, "deconv": dec, "rt": run.rt, "trace": trace, "trace_name": proc["trace"],
@@ -2611,7 +2643,7 @@ def process_small_peak(run, pk, k, mz, it, sample, cfg, trace, all_peaks, uv, ta
     figs = make_figure_small(res, cfg, base)
     if cfg["style"].get("show_deconv", True) and not dec:
         print("   (no deconvoluted panel: only one charge state of M was found)")
-    mh = next((h for h in ions if h[0].startswith("[M+H]")), None)
+    mh = next((h for h in ions if h[0].startswith("[M+H]$")), None) or (max(ions, key=lambda h: h[2]) if ions else None)
     strip = lambda t: t.replace("$", "").replace("^", "").replace("_", "").replace("{", "").replace("}", "")
     summary = {
         "name": tag, "file": os.path.basename(run.path), "vendor": run.vendor, "instrument": run.instrument,
@@ -3007,7 +3039,7 @@ def ladder(mz, it, profile, expected=None, rel=0.04, zmax=None, tol=None):
     return out, un
 
 
-def analyse_window(run, pk, proc, expected=None, mono=None):
+def analyse_window(run, pk, proc, expected=None, mono=None, avg=None):
     """Spectrum of one hand-picked window -> main species, its charge states, mass panel data."""
     mz, it = summed_spectrum(run, pk.lo, pk.hi)
     sp, un = ladder(mz, it, run.profile, expected)
@@ -3017,6 +3049,15 @@ def analyse_window(run, pk, proc, expected=None, mono=None):
     # a guess that looks like a result). A mass typed for this peak would anchor it.
     out = {"mz": mz, "int": it, "species": sp, "main": main, "unassigned": un,
            "rt_lo": float(run.rt[pk.lo]), "rt_hi": float(run.rt[pk.hi]), "rt_apex": float(run.rt[pk.apex])}
+    if main is not None and (mono or avg) and not main.get("expected"):
+        # A mass was typed and no series fits it: if the typed compound is there as a small
+        # molecule ([M+H]+, [M+Na]+ …), that is the answer, not an unrelated series beside it
+        # (KD019: a 340 Da NHS ester read as "728.5 Da from 2+, 3+").
+        _M, _hits, _o = assign_small(mz, it, run.profile, mono, min_rel=float(proc.get("adduct_min_rel", 0.05)),
+                                     avg=avg if not mono else None)
+        if _hits:
+            main = None
+            out["main"] = None
     if main is not None and {z for _, z, _ in main["ions"]} == {1}:
         main = None                      # only 1+: that is a small molecule, not a series to deconvolute
         out["main"] = None
@@ -3025,12 +3066,12 @@ def analyse_window(run, pk, proc, expected=None, mono=None):
         # (assign_small: [M+H]+, [M+2H]2+ ... that agree on one M, or the mass typed for it).
         # Only when that finds nothing does the row say so.
         M, hits, other = assign_small(mz, it, run.profile, mono,
-                                      min_rel=float(proc.get("adduct_min_rel", 0.05)))
-        if mono and not hits:
-            out["missing_mass"] = float(mono)       # the typed mass is not in this spectrum: say so
+                                      min_rel=float(proc.get("adduct_min_rel", 0.05)), avg=avg if not mono else None)
+        if (mono or avg) and not hits:
+            out["missing_mass"] = float(mono or avg)       # the typed mass is not in this spectrum: say so
         if hits and M:
             out["main"] = {"M": float(M), "small": True, "expected": bool(expected), "hits": hits, "other": other,
-                           "ions": [(h[1], next((z for lab, n, add, z in ADDUCTS if lab == h[0]), 1), h[2]) for h in hits]}
+                           "ions": [(h[1], ADDUCT_Z.get(h[0], 1), h[2]) for h in hits]}
             out.update(found=float(M), zs=sorted({i[1] for i in out["main"]["ions"]}), small=True,
                        ion_mz=float(hits[0][1]), ion_label=hits[0][0], calc_ion_mz=float(hits[0][3]) if mono else None)
         return out
@@ -3314,7 +3355,7 @@ def process_multi(run, peaks, sample, cfg, proc, uv, name, path):
     rows = []
     for k, pk in enumerate(peaks):
         w = analyse_window(run, pk, proc, expected=(avg or (mono * 1.000632 if mono else None)) if k == 0 else None,
-                           mono=mono if k == 0 else None)
+                           mono=mono if k == 0 else None, avg=avg if k == 0 else None)
         # a small molecule is compared with its exact mass, a protein with its MW
         w["calc"] = (((mono, "exact") if mono else calc) if w.get("small") else calc) if k == 0 else None
         rows.append(w)
