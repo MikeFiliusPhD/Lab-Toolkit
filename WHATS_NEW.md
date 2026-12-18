@@ -1,3 +1,31 @@
+# v1.55 — new tab: Dose-response
+
+**Dose-response (new)**
+- **Concentration curves and IC50s from any plate assay** — TR-FRET, FP, absorbance, % viability.
+  Nothing in the fitting cares what the signal is.
+- **Paste straight out of Excel.** Concentration in the first column, then one column per
+  replicate. Repeat a column heading to mark replicates of the same sample, so one paste can
+  carry two compounds side by side. Decimal commas are read correctly. A row at concentration 0
+  is kept as the no-compound control and used for "% of control", never fitted.
+- **Five or more concentrations get a curve and an IC50; fewer get bars.** An IC50 from three
+  points is a guess dressed up as a number. You can force either.
+- The fit is a four-parameter logistic on log10(IC50), so the 95% interval comes out asymmetric
+  in nM, which is right for a value read off a log axis. Top, bottom or Hill can be fixed.
+- **Every replicate is also fitted on its own.** That spread is usually wider than the interval
+  of one pooled curve and is the honest error bar on an IC50; both are shown, and the tab says so
+  when they disagree by more than 2x.
+- **Combine datasets** to draw them on the same axes, with the ratio of the IC50s and whether
+  their intervals overlap. Different units are flagged rather than silently plotted together.
+- The curve is drawn only across the concentrations you measured, and the axis stops just past
+  your outermost point instead of running on to the next decade.
+- Nature sizes as in Compound (89 mm, 7 pt, 0.6 pt rules), exported as PDF, SVG, PNG and a CSV
+  holding every point and every fit.
+- **It remembers everything between sessions, data included** — the numbers are pasted, not
+  uploaded, so closing the tool loses nothing.
+
+**Under the hood**
+- The BLI tab's competition IC50 and this tab now share one 4PL, so the two cannot drift apart.
+
 # v1.54 — Compound remembers your choices between sessions
 
 **Compound**

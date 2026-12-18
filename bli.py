@@ -1257,8 +1257,9 @@ def _readout(t, y, how, window_s, at_s):
     return float(y[m].mean()), (float(t[-1] - window_s), float(t[-1]))
 
 
-def _hill(x, ic, top, bot, h):
-    return bot + (top - bot) / (1 + (x / ic) ** h)
+# One 4PL for the whole tool: the competition mode here and the Dose-response tab must not
+# drift apart, so the model lives in doseresp.py and is imported rather than written twice.
+from doseresp import hill as _hill
 
 
 def _ki(points, P_nM):

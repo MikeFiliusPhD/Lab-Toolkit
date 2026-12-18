@@ -101,6 +101,7 @@ import charge as CHARGE
 import cdxml as CDXML  # noqa: E402
 import bli as BLI  # noqa: E402
 import gpc as GPC  # noqa: E402
+import doseresp as DR  # noqa: E402
 
 RAW_EXT = (".lcd", ".wiff", ".wiff2", ".raw", ".wiff.scan", ".timeseries.data")
 UV_EXT = (".txt", ".csv")
@@ -170,6 +171,7 @@ class Session:
         self.bli_exps = []            # last scan, with the server-side folder paths
         self.gpc_in = os.path.join(self.dir, "gpc_in")     # WinGPC exports and calibration files
         self.gpc_out = os.path.join(self.dir, "gpc_out")
+        self.dr_out = os.path.join(self.dir, "dr_out")     # Dose-response figures (data is pasted, not uploaded)
         self.gpc_cache = {}           # file -> (mtime, size, ref, Run)
 
     def say(self, msg):
@@ -1170,9 +1172,87 @@ def gpc_figure(s, payload):
     return {"files": made}
 
 
+def _dr_series(payload, idxs):
+    """Parse the pasted text of the datasets asked for, and name the series.
+
+    A series is named after its own column unless more than one dataset is in play, in which
+    case the dataset's name leads - otherwise two columns both headed "TR FRET Ratio" would
+    come out of different pastes under the same name.
+    """
+    ds = payload.get("datasets") or []
+    many = len(idxs) > 1
+    out = []
+    for i in idxs:
+        if i >= len(ds):
+            continue
+        d = ds[i]
+        ser = DR.parse_table(d.get("text") or "")
+        for sx in ser:
+            if many and len(ser) > 1:
+                sx["name"] = "%s \u2013 %s" % (d.get("name") or "Dataset %d" % (i + 1), sx["name"])
+            elif many:
+                sx["name"] = d.get("name") or "Dataset %d" % (i + 1)
+            sx["dataset"] = i
+            out.append(sx)
+    return out
+
+
+def _dr_settings(payload, idxs):
+    ds = payload.get("datasets") or []
+    lead = ds[idxs[0]] if idxs and idxs[0] < len(ds) else {}
+    st = dict(payload.get("settings") or {})
+    st.setdefault("unit", lead.get("unit") or "nM")
+    st["ylab"] = (lead.get("ylab") or "").strip() or None
+    st["title"] = (lead.get("title") or "").strip() if len(idxs) == 1 else \
+        " vs ".join((ds[i].get("name") or "Dataset %d" % (i + 1)) for i in idxs)
+    return st
+
+
+def dr_run(s: Session, payload):
+    """Fit one dataset, or several combined, and draw a PNG for the preview."""
+    idxs = [int(i) for i in (payload.get("which") or [0])]
+    series = _dr_series(payload, idxs)
+    st = _dr_settings(payload, idxs)
+    if not series:
+        return {"series": [], "settings": st, "figure": None}
+    DR.analyse(series, st)
+    name = "preview_%s" % "_".join(str(i) for i in idxs)
+    files = DR.make_figure(series, st, s.dr_out, name, exts=("png",))
+    units = sorted({(payload.get("datasets") or [{}])[i].get("unit") or "nM" for i in idxs})
+    return {"series": _dr_public(series), "settings": st, "bar": DR.is_bar(series, st),
+            "figure": files[0] if files else None, "units": units,
+            "stamp": time.time()}
+
+
+def _dr_public(series):
+    """Only what the table needs; the raw replicate values are already in the browser."""
+    return [{"name": x["name"], "dataset": x.get("dataset"), "fit": x.get("fit"),
+             "reps": x.get("reps", []), "flags": x.get("flags", []),
+             "control": x.get("control"), "control_from": x.get("control_from"),
+             "n_conc": len(x["points"]), "n_control": len(x["zero"]),
+             "points": [{"x": p["x"], "mean": p["mean"], "sd": p["sd"], "n": p["n"]}
+                        for p in x["points"]]} for x in series]
+
+
+def dr_figure(s: Session, payload):
+    """The real thing: PDF, SVG, PNG and the CSV behind them."""
+    idxs = [int(i) for i in (payload.get("which") or [0])]
+    series = _dr_series(payload, idxs)
+    st = _dr_settings(payload, idxs)
+    if not series:
+        return {"error": "nothing to plot", "files": []}
+    DR.analyse(series, st)
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", st.get("title") or "dose_response").strip("_") or "dose_response"
+    made = DR.make_figure(series, st, s.dr_out, name, exts=("pdf", "svg", "png"))
+    made += DR.write_summary(series, st, s.dr_out, name)
+    s.say("Dose-response: %s (%d series, %s)" % (name, len(series), "bars" if DR.is_bar(series, st) else "curve"))
+    return {"files": made, "name": name}
+
+
 def zip_session(s: Session, which="fig"):
     buf = io.BytesIO()
-    root = {"xic": s.xic_out, "kin": s.kin_out, "bli": s.bli_out, "gpc": s.gpc_out}.get(which, s.out)
+    root = {"xic": s.xic_out, "kin": s.kin_out, "bli": s.bli_out, "gpc": s.gpc_out,
+            "dr": s.dr_out}.get(which, s.out)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for dirpath, _d, files in os.walk(root):
             _d[:] = [d for d in _d if d != L.PANEL_DIR]     # the main-figure panel's working data
@@ -1298,6 +1378,8 @@ class Handler(BaseHTTPRequestHandler):
                 p = os.path.join(s.bli_out, name)
             if not os.path.exists(p):
                 p = os.path.join(s.gpc_out, name)
+            if not os.path.exists(p):
+                p = os.path.join(s.dr_out, name)
             if not os.path.exists(p):
                 return self._json({"error": "no such file"}, 404)
             ctype = {"png": "image/png", "pdf": "application/pdf", "csv": "text/csv",
@@ -1579,6 +1661,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/gpc_figure":
                 with s.lock:
                     res = gpc_figure(s, payload)
+                    res["log"] = s.log[-80:]
+                    return self._json(_jsonable(res))
+            if u.path == "/api/dr_run":
+                with s.lock:
+                    return self._json(_jsonable(dr_run(s, payload)))
+            if u.path == "/api/dr_figure":
+                with s.lock:
+                    res = dr_figure(s, payload)
                     res["log"] = s.log[-80:]
                     return self._json(_jsonable(res))
             if u.path == "/api/compound_traces":

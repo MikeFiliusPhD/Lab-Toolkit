@@ -1726,6 +1726,126 @@
   </div>
 </main>
 
+<main id="pane-dr" hidden>
+  <div class="left">
+
+    <details class="card xinfo" id="drhow">
+      <summary>How this tab works <span class="small" style="font-weight:400">&ndash; what is fitted, and when it refuses to fit</span></summary>
+      <div class="cols">
+        <div><strong>What to paste</strong><br>Straight out of Excel: concentration in the first
+          column, then one column per replicate. Repeat a column heading to mark replicates of the
+          same sample, so one paste can carry two compounds side by side. Decimal commas are fine.
+          A row at concentration 0 is kept as the no-compound control.</div>
+        <div><strong>Curve or bars</strong><br>Five or more concentrations get a four-parameter
+          logistic fit and an IC50. Fewer get bars: an IC50 from three points is a guess dressed up
+          as a number. You can force either.</div>
+        <div><strong>The IC50</strong><br>Fitted on log<sub>10</sub>(IC50), so the confidence
+          interval comes out asymmetric in nM &ndash; which is right for a value read off a log
+          axis. The curve is drawn only across the concentrations you measured, never to the edge
+          of the axis.</div>
+        <div><strong>Replicates</strong><br>Each replicate is also fitted on its own. That spread is
+          usually wider than the confidence interval of one pooled curve, and it is the honest
+          error bar on an IC50. Both are shown; when they disagree by more than 2&times; the tab
+          says so.</div>
+        <div><strong>Datasets</strong><br>One dataset per sample, each with its own name, unit and
+          figure. Press two or more in <i>Combine</i> to draw them on the same axes and compare
+          the IC50s.</div>
+        <div><strong>Carrying on later</strong><br>Everything here is kept in this browser, data
+          included &ndash; close the tool and your datasets are still here next time. Nothing is
+          uploaded.</div>
+      </div>
+    </details>
+
+    <div class="card">
+      <h3 style="margin-top:0" id="dr_fightitle">Figure</h3>
+      <div id="dr_figwrap" style="text-align:center"></div>
+      <div class="small" id="dr_figsize" style="text-align:center;margin-top:6px"></div>
+    </div>
+    <div class="card" id="dr_combocard" hidden>
+      <h3 style="margin-top:0">Combined</h3>
+      <div id="dr_combowrap" style="text-align:center"></div>
+      <div class="small" id="dr_combosize" style="text-align:center;margin-top:6px"></div>
+      <div id="dr_comboinfo"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Fit</h3>
+      <div id="dr_results"></div>
+    </div>
+
+  </div>
+
+  <div class="side">
+
+    <div class="card">
+      <h3 style="margin-top:0">Datasets</h3>
+      <div class="small" style="margin-bottom:8px">One dataset per sample. Add a second to overlay
+        the curves and compare the IC50s.</div>
+      <div class="row" id="drtabs" style="gap:4px;flex-wrap:wrap"></div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="dr_name" placeholder="name of this dataset" style="flex:1;min-width:140px">
+        <select id="dr_unit"><option value="nM">nM</option><option value="uM">&micro;M</option>
+          <option value="pM">pM</option><option value="mM">mM</option></select>
+        <button id="dr_del" type="button">Remove</button>
+      </div>
+      <div class="small" style="margin:8px 0 4px">Concentration in the first column, then one column
+        per replicate. Repeat a heading for replicates of the same sample.</div>
+      <textarea id="dr_paste" spellcheck="false" style="width:100%;height:170px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"></textarea>
+      <div class="small" id="dr_parsed" style="margin-top:6px"></div>
+      <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
+        <div class="small" style="margin-bottom:7px"><b>Want to combine data in one plot?</b>
+          Press the datasets to draw on the same axes.</div>
+        <div class="row" id="drcombine" style="gap:4px;flex-wrap:wrap"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Figure</h3>
+      <div class="row">
+        <label class="small" style="width:86px">Title</label>
+        <input type="text" id="dr_title" style="flex:1" placeholder="shown above the panel">
+      </div>
+      <div class="row">
+        <label class="small" style="width:86px">Y label</label>
+        <input type="text" id="dr_ylab" style="flex:1" placeholder="taken from the pasted heading">
+      </div>
+      <div class="row">
+        <label class="small" style="width:86px">Y axis</label>
+        <select id="dr_norm"><option value="raw">Raw signal</option>
+          <option value="pct">% of control</option></select>
+        <label class="small" style="width:54px;text-align:right">Plot</label>
+        <select id="dr_plot"><option value="auto">Auto</option><option value="curve">Curve</option>
+          <option value="bar">Bars</option></select>
+      </div>
+      <div class="row">
+        <label class="small" style="width:86px">Fit</label>
+        <label class="small"><input type="checkbox" id="dr_hill"> Hill = 1</label>
+        <label class="small"><input type="checkbox" id="dr_bot"> bottom = 0</label>
+        <label class="small"><input type="checkbox" id="dr_means" checked> on replicate means</label>
+      </div>
+      <div class="row">
+        <label class="small" style="width:86px">Size (mm)</label>
+        <input type="number" id="dr_w" value="89" step="any" style="width:70px">
+        <span class="small">&times;</span>
+        <input type="number" id="dr_h" value="53" step="any" style="width:70px">
+        <label class="small" style="margin-left:6px">pt</label>
+        <input type="number" id="dr_fs" value="7" step="any" style="width:56px">
+      </div>
+      <div class="row">
+        <label class="small" style="width:86px"></label>
+        <label class="small"><input type="checkbox" id="dr_auto" checked> widen for the key instead of
+          squeezing the panel</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="dr_make" class="primary" type="button">Make the figure files</button>
+        <span class="small" id="dr_msg"></span>
+      </div>
+      <div id="dr_out" style="margin-top:8px"></div>
+    </div>
+
+
+  </div>
+</main>
+
 <main id="pane-str" hidden>
   <div class="left">
 
@@ -1969,7 +2089,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.54 (2026-12-18)";
+const UI_VERSION = "1.55 (2026-12-18)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -3497,6 +3617,12 @@ const TOOLS = [
    icon:'<path d="M3 20h18" stroke="#1D6FD0" stroke-width="1.6" stroke-linecap="round"/>'
        + '<path d="M3 20c3 0 3.6-14 6-14s3 14 6 14" stroke="#1D6FD0" stroke-width="1.6" stroke-linecap="round"/>'
        + '<path d="M16 20c1.2 0 1.4-5 2.3-5s1.1 5 2.7 5" stroke="#9A6A14" stroke-width="1.6" stroke-linecap="round"/>'},
+  {id:"dr", name:"Dose\u2013response", take:null,
+   blurb:"Concentration curves from any plate assay \u2014 TR-FRET, FP, absorbance. Paste from Excel; "
+       + "five or more concentrations give an IC50, fewer give bars.",
+   icon:'<path d="M3 6c3 0 3.5 1 5 6s2 6 5 6 4-2 8-2" stroke="#1D6FD0" stroke-width="1.6" '
+       + 'stroke-linecap="round" stroke-linejoin="round"/>'
+       + '<path d="M3 20h18" stroke="#1D6FD0" stroke-width="1.2" stroke-linecap="round" opacity=".5"/>'},
   {id:"str", name:"Structure", take:f=>stake(f),
    blurb:"3D protein structures with Mol*: figure looks, cartoon or surface per chain, binder–target "
        + "contacts, distances, superposition with RMSD, and a PNG at any size.",
@@ -3528,6 +3654,7 @@ function showTool(id){
   if(id) window.scrollTo(0,0);
   if(id === "gpc") gopen();
   if(id === "str") sopen();
+  if(id === "dr") dropen();
 }
 const goHome = () => showTool(null);
 $("#gohome").onclick = goHome;
@@ -5293,6 +5420,226 @@ $("#gmake").onclick = async () => {
   $("#ghow").addEventListener("toggle", () => gss("how", $("#ghow").open));
   addEventListener("resize", () => { if(TOOL === "gpc") gdraw(); });
 })();
+
+/* ===================================================================== Dose-response
+   Pasted numbers, so unlike every other tab there is nothing to upload - which means the
+   whole session (data included) fits in this browser and comes back next time. */
+const DRKEY = "labtk.dr.session";
+let DRDS = [], DRCUR = 0, DRCOMB = new Set(), DRBUSY = false, DRT = null, DRSEQ = 0;
+
+const drBlank = i => ({name:"Dataset "+(i+1), unit:"nM", title:"", ylab:"", text:""});
+function drSave(){
+  try{ localStorage.setItem(DRKEY, JSON.stringify({
+    at:new Date().toISOString(), ds:DRDS, cur:DRCUR, comb:[...DRCOMB],
+    norm:$("#dr_norm").value, plot:$("#dr_plot").value,
+    hill:$("#dr_hill").checked, bot:$("#dr_bot").checked, means:$("#dr_means").checked,
+    w:$("#dr_w").value, h:$("#dr_h").value, fs:$("#dr_fs").value, autow:$("#dr_auto").checked}));
+  }catch(e){}          // a full or blocked localStorage must not stop the tab working
+}
+function drLoad(){
+  try{
+    const o = JSON.parse(localStorage.getItem(DRKEY) || "null");
+    if(!o || !Array.isArray(o.ds) || !o.ds.length) return false;
+    DRDS = o.ds.map((d,i)=>({...drBlank(i), ...d}));
+    DRCUR = Math.min(o.cur|0, DRDS.length-1);
+    DRCOMB = new Set((o.comb||[]).filter(i=>i<DRDS.length));
+    if(o.norm) $("#dr_norm").value=o.norm;
+    if(o.plot) $("#dr_plot").value=o.plot;
+    $("#dr_hill").checked=!!o.hill; $("#dr_bot").checked=!!o.bot;
+    $("#dr_means").checked=o.means!==false; $("#dr_auto").checked=o.autow!==false;
+    if(o.w) $("#dr_w").value=o.w; if(o.h) $("#dr_h").value=o.h; if(o.fs) $("#dr_fs").value=o.fs;
+    return true;
+  }catch(e){ return false; }
+}
+function drSettings(){
+  const st = {norm:$("#dr_norm").value, plot:$("#dr_plot").value,
+              fix_hill:$("#dr_hill").checked, fix_bottom:$("#dr_bot").checked,
+              on_means:$("#dr_means").checked, font_pt:parseFloat($("#dr_fs").value)||7};
+  if(!$("#dr_auto").checked)
+    st.size_mm = [parseFloat($("#dr_w").value)||89, parseFloat($("#dr_h").value)||53];
+  return st;
+}
+function drTabs(){
+  const t=$("#drtabs"); t.innerHTML="";
+  DRDS.forEach((d,i)=>{
+    const b=document.createElement("button"); b.type="button";
+    b.textContent=d.name||("Dataset "+(i+1));
+    if(i===DRCUR) b.className="primary";
+    b.onclick=()=>{ DRCUR=i; drSync(); drRun(); };
+    t.appendChild(b);
+  });
+  const add=document.createElement("button"); add.type="button"; add.textContent="+ Add dataset";
+  add.onclick=()=>{ DRDS.push(drBlank(DRDS.length)); DRCUR=DRDS.length-1; drSync(); drRun(); };
+  t.appendChild(add);
+
+  const c=$("#drcombine"); c.innerHTML="";
+  DRDS.forEach((d,i)=>{
+    const b=document.createElement("button"); b.type="button";
+    b.textContent=d.name||("Dataset "+(i+1));
+    if(DRCOMB.has(i)) b.className="primary";
+    b.onclick=()=>{ DRCOMB.has(i)?DRCOMB.delete(i):DRCOMB.add(i); drTabs(); drRun(); };
+    c.appendChild(b);
+  });
+  if(DRDS.length<2) c.insertAdjacentHTML("beforeend", '<span class="small">add a second dataset first</span>');
+}
+function drSync(){
+  const d=DRDS[DRCUR];
+  $("#dr_name").value=d.name; $("#dr_unit").value=d.unit;
+  $("#dr_title").value=d.title||""; $("#dr_ylab").value=d.ylab||""; $("#dr_paste").value=d.text;
+  drTabs();
+}
+function drGrab(){
+  const d=DRDS[DRCUR];
+  d.name=$("#dr_name").value||d.name; d.unit=$("#dr_unit").value;
+  d.title=$("#dr_title").value; d.ylab=$("#dr_ylab").value; d.text=$("#dr_paste").value;
+}
+const drIC = v => v==null ? "n/a" : (v>=100 ? v.toFixed(0) : v>=10 ? v.toFixed(1) : v>=1 ? v.toFixed(2) : (+v.toPrecision(2)));
+const drUnit = u => ({nM:"nM", uM:"\u00b5M", pM:"pM", mM:"mM"}[u] || u);
+
+function drFitTable(ser, unit){
+  let h='<table class="tbl"><tr><th>Series</th><th>IC50</th><th>95% CI</th><th>Hill</th>'
+      + '<th>Top</th><th>Bottom</th><th>R&sup2;</th><th>n</th></tr>';
+  ser.forEach(x=>{
+    const f=x.fit;
+    h+="<tr><td>"+esc(x.name)+"</td>" + (f
+      ? "<td><b>"+drIC(f.ic50)+" "+unit+"</b></td><td>"+(f.lo!=null ? drIC(f.lo)+" \u2013 "+drIC(f.hi) : "\u2014")+"</td>"
+      + "<td>"+f.hill.toFixed(2)+"</td><td>"+f.top.toFixed(0)+"</td><td>"+f.bottom.toFixed(0)+"</td>"
+      + "<td>"+f.r2.toFixed(4)+"</td><td>"+f.n+"</td>"
+      : '<td colspan="7" class="small">not fitted</td>') + "</tr>";
+  });
+  return h+"</table>";
+}
+function drCompare(ser){
+  const ok = ser.filter(x=>x.fit && x.fit.ic50 != null);
+  if(ok.length!==2) return "";
+  const a=ok[0], b=ok[1], r=b.fit.ic50/a.fit.ic50;
+  const both = a.fit.lo!=null && b.fit.lo!=null;
+  const overlap = both ? !(a.fit.hi<b.fit.lo || b.fit.hi<a.fit.lo) : null;
+  return '<div class="banner"><span>\u2194</span><span><b>'+esc(b.name)+"</b> vs <b>"+esc(a.name)+"</b>: "
+    + (r>=1 ? r.toFixed(2)+"\u00d7 weaker" : (1/r).toFixed(2)+"\u00d7 stronger") + ". "
+    + (overlap===null ? "No confidence intervals to compare."
+       : overlap ? "The confidence intervals overlap, so this is not a difference you can claim from one experiment."
+                 : "The confidence intervals do not overlap. Check the replicate spread agrees before claiming it.")
+    + "</span></div>";
+}
+function drNotes(ser, unit){
+  let h="";
+  ser.forEach(x=>{
+    if((x.reps||[]).length>1){
+      const lo=Math.min(...x.reps), hi=Math.max(...x.reps);
+      h+='<div class="banner"><span>\u2261</span><span>One curve per replicate, <b>'+esc(x.name)+"</b> gives "
+       + x.reps.map(drIC).join(" and ")+" "+unit+" ("+(hi/lo).toFixed(1)+"\u00d7 apart). That spread is usually the "
+       + "honest error bar on an IC50, not the confidence interval of one pooled curve.</span></div>";
+    }
+    (x.flags||[]).forEach(f=>{ h+='<div class="banner warn"><span>\u26a0</span><span>'+esc(x.name)+": "+esc(f)+"</span></div>"; });
+  });
+  return h;
+}
+function drBarTable(ser, unit){
+  let h='<table class="tbl"><tr><th>Series</th><th>Conc.</th><th>Mean</th><th>SD</th><th>n</th></tr>';
+  ser.forEach(x=>x.points.slice().sort((a,b)=>b.x-a.x).forEach((p,i)=>{
+    h+="<tr><td>"+(i?"":esc(x.name))+"</td><td>"+(+p.x.toPrecision(4))+" "+unit+"</td><td>"
+     + p.mean.toFixed(1)+"</td><td>"+p.sd.toFixed(1)+"</td><td>"+p.n+"</td></tr>";
+  }));
+  h+="</table>";
+  if(ser.length===2){
+    const rows=ser[0].points.map(p=>{
+      const q=ser[1].points.find(z=>z.x===p.x);
+      return q ? (+p.x.toPrecision(4))+" "+unit+": "+(q.mean/p.mean*100).toFixed(0)+" %" : null;
+    }).filter(Boolean).reverse();
+    h+='<div class="banner"><span>\u00f7</span><span><b>'+esc(ser[1].name)+"</b> as % of <b>"+esc(ser[0].name)
+     + "</b> \u2014 "+rows.join(", ")+"</span></div>";
+  }
+  return h;
+}
+function drShow(fig, wrap, sizeEl, st){
+  if(!fig){ wrap.innerHTML='<div class="small" style="padding:26px">Paste a concentration column and your replicates to see the figure.</div>'; sizeEl.textContent=""; return; }
+  // the server rewrites the same file name every time, so the counter is what stops the
+  // browser showing the previous figure out of its cache
+  wrap.innerHTML = '<img src="/api/file'+q({name:fig, v:String(DRSEQ++)})
+                 + '" alt="dose-response figure" style="max-width:100%;height:auto">';
+  sizeEl.textContent = st && st.size_mm ? st.size_mm[0]+" \u00d7 "+st.size_mm[1]+" mm at "+(st.font_pt||7)+" pt"
+                                        : "89 mm wide at "+(st&&st.font_pt||7)+" pt, Nature single column (wider when a key is drawn)";
+}
+async function drRun(){
+  drGrab(); drSave(); drTabs();
+  if(DRBUSY){ clearTimeout(DRT); DRT=setTimeout(drRun, 250); return; }
+  clearTimeout(DRT);
+  DRT = setTimeout(async () => {
+    DRBUSY = true;
+    try{
+      if(!SID) SID = (await api("new")).sid;
+      const st = drSettings();
+      const body = {datasets:DRDS, settings:st};
+      const r = await api("dr_run", {...body, which:[DRCUR]});
+      const unit = drUnit(DRDS[DRCUR].unit);
+      drShow(r.figure, $("#dr_figwrap"), $("#dr_figsize"), st);
+      $("#dr_fightitle").textContent = DRDS[DRCUR].name || "Figure";
+      const ser = r.series || [];
+      const nconc = Math.max(0, ...ser.map(x=>x.n_conc));
+      $("#dr_parsed").textContent = ser.length
+        ? ser.length+" series, "+nconc+" concentrations, up to "
+          + Math.max(...ser.flatMap(x=>x.points.map(p=>p.n)))+" replicates"
+          + (ser[0].n_control ? ", plus "+ser[0].n_control+" control row at 0" : "")
+        : "nothing parsed yet";
+      $("#dr_results").innerHTML = !ser.length ? '<div class="small">Nothing to fit yet.</div>'
+        : r.bar ? drBarTable(ser, unit)
+                  + '<div class="banner"><span>i</span><span>'
+                  + (nconc>=5 ? nconc+" concentrations here \u2014 enough for a curve. Set Plot to Curve."
+                              : "Under 5 concentrations, so bars. An IC50 from three points is a guess dressed up as a number.")
+                  + "</span></div>"
+                : drFitTable(ser, unit) + drNotes(ser, unit)
+                  + (st.norm==="pct" && ser[0].control_from ? '<div class="small">Normalised to '+ser[0].control_from+".</div>" : "")
+                  + drCompare(ser);
+
+      const idxs=[...DRCOMB].sort((a,b)=>a-b);
+      $("#dr_combocard").hidden = idxs.length<2;
+      if(idxs.length>=2){
+        const c = await api("dr_run", {...body, which:idxs});
+        drShow(c.figure, $("#dr_combowrap"), $("#dr_combosize"), st);
+        let h = c.bar ? drBarTable(c.series, drUnit(DRDS[idxs[0]].unit)) : drFitTable(c.series, drUnit(DRDS[idxs[0]].unit));
+        if((c.units||[]).length>1)
+          h += '<div class="banner warn"><span>\u26a0</span><span>These datasets are in different units ('
+             + c.units.map(drUnit).join(", ")+"). The axis uses "+drUnit(DRDS[idxs[0]].unit)
+             + " for all of them, so what is drawn is wrong \u2014 put them in the same unit first.</span></div>";
+        h += drCompare(c.series);
+        $("#dr_comboinfo").innerHTML = h;
+      }
+    }catch(e){ $("#dr_msg").textContent = (e && e.message) || String(e); }
+    finally{ DRBUSY = false; }
+  }, 350);
+}
+function dropen(){
+  if(!DRDS.length && !drLoad()) DRDS=[drBlank(0)];
+  drSync(); drRun();
+}
+["dr_name","dr_title","dr_ylab","dr_paste"].forEach(id=>$("#"+id).addEventListener("input", drRun));
+["dr_unit","dr_norm","dr_plot","dr_hill","dr_bot","dr_means","dr_w","dr_h","dr_fs","dr_auto"]
+  .forEach(id=>$("#"+id).addEventListener("change", drRun));
+$("#dr_del").onclick = () => {
+  if(DRDS.length===1) DRDS[0]=drBlank(0);
+  else {
+    DRDS.splice(DRCUR,1);
+    DRCOMB = new Set([...DRCOMB].filter(i=>i!==DRCUR).map(i=>i>DRCUR?i-1:i));
+    DRCUR = Math.max(0, DRCUR-1);
+  }
+  drSync(); drRun();
+};
+$("#dr_make").onclick = async () => {
+  drGrab();
+  $("#dr_msg").textContent = "making the files\u2026"; $("#dr_out").innerHTML = "";
+  try{
+    if(!SID) SID = (await api("new")).sid;
+    const idxs = DRCOMB.size>=2 ? [...DRCOMB].sort((a,b)=>a-b) : [DRCUR];
+    const r = await api("dr_figure", {datasets:DRDS, settings:drSettings(), which:idxs});
+    if(r.error){ $("#dr_msg").textContent = r.error; return; }
+    $("#dr_msg").textContent = "";
+    $("#dr_out").innerHTML = '<div class="small">PDF and SVG keep the text editable; PNG at 600 dpi; '
+      + 'the CSV has every point and every fit.</div><div class="row" style="margin-top:6px">'
+      + r.files.map(f=>'<a href="/api/file'+q({name:f})+'" download>'+esc(f.split(".").pop().toUpperCase())+"</a>").join(" \u00b7 ")
+      + "</div>";
+  }catch(e){ $("#dr_msg").textContent = (e && e.message) || String(e); }
+};
 
 </script>
 </body>
