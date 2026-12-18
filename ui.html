@@ -612,6 +612,8 @@
       </div>
     </div>
 
+    <div id="carryon" hidden></div>
+
     <div class="drop" id="drop">
       <div><strong>Drop your raw data here</strong></div>
       <div class="mono" style="margin-top:4px">Shimadzu .lcd &nbsp;·&nbsp; SCIEX .wiff + .wiff.scan &nbsp;·&nbsp; (.mzML still works)</div>
@@ -1967,7 +1969,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.53 (2026-12-17)";
+const UI_VERSION = "1.54 (2026-12-18)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -2213,20 +2215,69 @@ async function take(files){
   }catch(e){ fail(e); }
 }
 
+// Everything the user chose for one sample, as opposed to what reading the file produced.
+// One list, used both when a rescan has to carry the choices over and when they are kept for
+// the next time the tool is opened. v1.52's label thresholds were missing from the old copy,
+// so a rescan silently dropped them.
+const KEEP = ["name","mass","mode","formula","formula_note","formula_ok","rt_window","include",
+              "windows","locked","mass_exact","x_range","lblmin","lblmins","panels"];
+const pick = (o, ks) => Object.fromEntries(ks.filter(k=>o && o[k]!==undefined).map(k=>[k,o[k]]));
+
+// What the tool remembers between openings: the choices above, per file name, nothing else.
+// The raw data is far too big to keep (a .lcd is 12-15 MB, a .wiff far more), so re-add the
+// files and the choices come back with them.
+const SESS_KEY = "labtk.carry.compound";
+let CARRY = {}, CARRY_AT = null;
+try{
+  const o = JSON.parse(localStorage.getItem(SESS_KEY) || "{}");
+  CARRY = o.files || {}; CARRY_AT = o.at || null;
+}catch(e){}
+
+let carryT = null;
+function carrySave(){
+  clearTimeout(carryT);
+  carryT = setTimeout(() => {
+    try{
+      // merged, never replaced: clearing the table must not wipe what is remembered
+      const files = {...CARRY};
+      SAMPLES.forEach(s => { const c = pick(s, KEEP); if(Object.keys(c).length) files[s.file] = c; });
+      CARRY = files;
+      localStorage.setItem(SESS_KEY, JSON.stringify({at: new Date().toISOString(), files}));
+    }catch(e){}            // a full or disabled localStorage must not break the tab
+  }, 400);
+}
+function carryBanner(){
+  const have = new Set(SAMPLES.map(s=>s.file));
+  const waiting = Object.keys(CARRY).filter(f => !have.has(f));
+  const box = $("#carryon");
+  if(!waiting.length){ box.hidden = true; return; }
+  const when = CARRY_AT ? new Date(CARRY_AT).toLocaleDateString(undefined,{day:"numeric",month:"short"}) : "last time";
+  box.hidden = false;
+  box.innerHTML = `<div class="banner"><span>\u21BB</span><span>Carrying on from ${when}: the masses, picked
+    windows and locks are remembered for <b>${waiting.length}</b> sample(s) not loaded yet
+    (<span class="mono">${waiting.slice(0,4).map(escHtml).join(", ")}${waiting.length>4?", \u2026":""}</span>).
+    Add those files again and the choices come back.
+    <button id="carryforget" class="ghost" style="margin-left:8px">Forget them</button></span></div>`;
+  $("#carryforget").onclick = () => {
+    CARRY = Object.fromEntries(Object.entries(CARRY).filter(([f]) => have.has(f)));
+    try{ localStorage.setItem(SESS_KEY, JSON.stringify({at:new Date().toISOString(), files:CARRY})); }catch(e){}
+    carryBanner();
+  };
+}
+const escHtml = t => String(t).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
 function merge(list){
   const old = Object.fromEntries(SAMPLES.map(s=>[s.file,s]));
-  SAMPLES = list.map(s => ({...s, ...(old[s.file] ? {
-      name:old[s.file].name, mass:old[s.file].mass, mode:old[s.file].mode,
-      formula:old[s.file].formula, formula_note:old[s.file].formula_note,
-      formula_ok:old[s.file].formula_ok,
-      rt_window:old[s.file].rt_window, include:old[s.file].include,
-      windows:old[s.file].windows, locked:old[s.file].locked, mass_exact:old[s.file].mass_exact,
-      x_range:old[s.file].x_range } : {})}));
+  // a file already in the table keeps what is on screen; a file just added takes what was
+  // remembered for that name
+  SAMPLES = list.map(s => ({...s, ...(old[s.file] ? pick(old[s.file], KEEP) : pick(CARRY[s.file], KEEP))}));
   draw();
+  carryBanner();
 }
 
 // ---------- table ----------
 function draw(){
+  carrySave();                       // every table change is a choice worth keeping
   // Rebuilding the table must not take the box being typed in away from the user (the formula
   // check redraws 0.4 s after a keystroke): remember which box had focus, and its caret.
   const fa = document.activeElement, keep = fa && fa.closest && fa.closest("#rows") && fa.dataset.k
@@ -3313,6 +3364,7 @@ const resetAll = () => {
 $("#g_reset").onclick = resetAll;
 $("#g_reset2").onclick = resetAll;
 loadSettings();
+carryBanner();      // say up front what is remembered, before any file is added
 $("#o_labjournal").checked = LJ.some(j => $("#"+j).checked);   // saved settings from older versions
 showBoxes();
 $("#p_lblmin").oninput();

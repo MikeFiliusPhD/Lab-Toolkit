@@ -1,3 +1,17 @@
+# v1.54 — Compound remembers your choices between sessions
+
+**Compound**
+- **Your choices are kept when you close the tool.** Sample names, typed masses, formulas, RT
+  windows, hand-picked windows, locks, x ranges and label thresholds are remembered per file
+  name and come back when you add the same file again. Nothing is re-processed and nothing is
+  sent anywhere: the raw data is far too big to keep (a .lcd is 12-15 MB), so only the choices
+  are stored, in this browser.
+- A line at the top of the tab says what is remembered and which files are not loaded yet, with
+  **Forget them** to clear it. Clearing the table does not forget anything.
+- **Fix:** a rescan (adding one more file to a set already in the table) silently dropped the
+  label thresholds dragged on the preview in v1.52, and the per-window panel settings. Both are
+  now carried over with everything else.
+
 # v1.53 — Show as exported moved
 
 **Compound**
