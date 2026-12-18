@@ -133,6 +133,13 @@
   .stopped p{color:var(--muted);line-height:1.55}
   /* ---- Structure tab (Mol*) ------------------------------------------------- */
   #pane-str .left{gap:12px}
+  /* Dose-response: the controls carry a paste box and a grid, so they get more room than the
+     usual side panel, and the preview is capped - a 600 dpi PNG of an 89 mm panel will
+     otherwise fill the window and leave the settings in a column too narrow to use. */
+  #pane-dr .side{width:420px}
+  #dr_figwrap img,#dr_combowrap img{max-width:min(100%,660px);height:auto;box-shadow:0 0 0 1px var(--line)}
+  #pane-dr.truesize #dr_figwrap img,#pane-dr.truesize #dr_combowrap img{max-width:none}
+  @media (max-width:1180px){ #pane-dr .side{width:360px} }
   #pane-str .svcard{position:relative;height:calc(100vh - 150px);min-height:460px;overflow:hidden}
   #sv-viewer{position:absolute;inset:0}
   #sv-viewer.hot{outline:3px dashed var(--blue);outline-offset:-8px}
@@ -243,6 +250,17 @@
   .kchk.warn b{background:var(--orange-soft);color:#7A3A10}
   .kchk.note b{background:var(--blue-soft);color:#1B4C86}
   tr.koff{opacity:.42}
+  /* the paste as the tool read it - a column taken the wrong way should be visible, not deduced */
+  .dgwrap{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:7px}
+  table.dgrid{border-collapse:collapse;width:100%;font:11px/1.35 var(--mono)}
+  table.dgrid th,table.dgrid td{padding:2px 6px;border-bottom:1px solid var(--line);
+    border-right:1px solid var(--line);text-align:right;white-space:nowrap}
+  table.dgrid th{position:sticky;top:0;background:#fff;text-align:left;font-weight:600;
+    font-family:inherit;border-bottom:1px solid #C9D1DA;text-transform:none;letter-spacing:0}
+  table.dgrid th .r{display:block;font-weight:400;color:var(--muted);font-size:10px;
+    text-transform:none;letter-spacing:0}
+  table.dgrid th.conc,table.dgrid tr td:first-child{color:#1D6FD0}
+  table.dgrid td.bad{color:#B0402B;background:#FDF3F1}
   .banner{display:flex;gap:9px;padding:10px 12px;border-radius:9px;font-size:12.5px;line-height:1.45}
   .banner.warn{background:var(--orange-soft);border:1px solid #F0DCC8;color:#7A3A10}
   .banner.info{background:var(--blue-soft);border:1px solid #D4E3F6;color:#1B4C86}
@@ -1758,6 +1776,11 @@
 
     <div class="card">
       <h3 style="margin-top:0" id="dr_fightitle">Figure</h3>
+      <div class="row" style="justify-content:flex-end;margin:-4px 0 6px">
+        <span class="small">View</span>
+        <button id="dr_vfit" class="primary" type="button">Fit the window</button>
+        <button id="dr_v1" type="button">100 % (true size)</button>
+      </div>
       <div id="dr_figwrap" style="text-align:center"></div>
       <div class="small" id="dr_figsize" style="text-align:center;margin-top:6px"></div>
     </div>
@@ -1787,14 +1810,29 @@
           <option value="pM">pM</option><option value="mM">mM</option></select>
         <button id="dr_del" type="button">Remove</button>
       </div>
-      <div class="small" style="margin:8px 0 4px">Concentration in the first column, then one column
-        per replicate. Repeat a heading for replicates of the same sample.</div>
+      <div class="row" style="margin-top:8px">
+        <label class="small" style="width:66px">Columns</label>
+        <select id="dr_cols" style="flex:1">
+          <option value="auto">Auto &ndash; go by the headings</option>
+          <option value="replicates">Replicates of one sample</option>
+          <option value="separate">Separate samples</option>
+        </select>
+      </div>
+      <div class="small" style="margin:6px 0 4px">Concentration in the first column, then one column
+        per replicate. With headings, repeating one marks replicates; with no headings at all the
+        columns are averaged as replicates.</div>
       <textarea id="dr_paste" spellcheck="false" style="width:100%;height:170px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px"></textarea>
       <div class="small" id="dr_parsed" style="margin-top:6px"></div>
+      <div id="dr_grid" style="margin-top:6px"></div>
       <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
         <div class="small" style="margin-bottom:7px"><b>Want to combine data in one plot?</b>
           Press the datasets to draw on the same axes.</div>
         <div class="row" id="drcombine" style="gap:4px;flex-wrap:wrap"></div>
+        <div class="row" id="drmoderow" style="margin-top:7px" hidden>
+          <span class="small" style="width:66px">Draw as</span>
+          <button id="dr_mover" class="primary" type="button">One plot (overlay)</button>
+          <button id="dr_mgrid" type="button">A grid of plots</button>
+        </div>
       </div>
     </div>
 
@@ -2089,7 +2127,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.55 (2026-12-18)";
+const UI_VERSION = "1.56 (2026-12-18)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -5425,9 +5463,9 @@ $("#gmake").onclick = async () => {
    Pasted numbers, so unlike every other tab there is nothing to upload - which means the
    whole session (data included) fits in this browser and comes back next time. */
 const DRKEY = "labtk.dr.session";
-let DRDS = [], DRCUR = 0, DRCOMB = new Set(), DRBUSY = false, DRT = null, DRSEQ = 0;
+let DRDS = [], DRCUR = 0, DRCOMB = new Set(), DRBUSY = false, DRT = null, DRSEQ = 0, DRZOOM = 0, DRMODE = "overlay";
 
-const drBlank = i => ({name:"Dataset "+(i+1), unit:"nM", title:"", ylab:"", text:""});
+const drBlank = i => ({name:"Dataset "+(i+1), unit:"nM", title:"", ylab:"", text:"", columns:"auto"});
 function drSave(){
   try{ localStorage.setItem(DRKEY, JSON.stringify({
     at:new Date().toISOString(), ds:DRDS, cur:DRCUR, comb:[...DRCOMB],
@@ -5481,17 +5519,20 @@ function drTabs(){
     c.appendChild(b);
   });
   if(DRDS.length<2) c.insertAdjacentHTML("beforeend", '<span class="small">add a second dataset first</span>');
+  $("#drmoderow").hidden = DRCOMB.size < 2;
 }
 function drSync(){
   const d=DRDS[DRCUR];
   $("#dr_name").value=d.name; $("#dr_unit").value=d.unit;
   $("#dr_title").value=d.title||""; $("#dr_ylab").value=d.ylab||""; $("#dr_paste").value=d.text;
+  $("#dr_cols").value=d.columns||"auto";
   drTabs();
 }
 function drGrab(){
   const d=DRDS[DRCUR];
   d.name=$("#dr_name").value||d.name; d.unit=$("#dr_unit").value;
   d.title=$("#dr_title").value; d.ylab=$("#dr_ylab").value; d.text=$("#dr_paste").value;
+  d.columns=$("#dr_cols").value;
 }
 const drIC = v => v==null ? "n/a" : (v>=100 ? v.toFixed(0) : v>=10 ? v.toFixed(1) : v>=1 ? v.toFixed(2) : (+v.toPrecision(2)));
 const drUnit = u => ({nM:"nM", uM:"\u00b5M", pM:"pM", mM:"mM"}[u] || u);
@@ -5552,14 +5593,40 @@ function drBarTable(ser, unit){
   }
   return h;
 }
-function drShow(fig, wrap, sizeEl, st){
+function drShow(fig, wrap, sizeEl, st, mm){
   if(!fig){ wrap.innerHTML='<div class="small" style="padding:26px">Paste a concentration column and your replicates to see the figure.</div>'; sizeEl.textContent=""; return; }
   // the server rewrites the same file name every time, so the counter is what stops the
   // browser showing the previous figure out of its cache
-  wrap.innerHTML = '<img src="/api/file'+q({name:fig, v:String(DRSEQ++)})
-                 + '" alt="dose-response figure" style="max-width:100%;height:auto">';
-  sizeEl.textContent = st && st.size_mm ? st.size_mm[0]+" \u00d7 "+st.size_mm[1]+" mm at "+(st.font_pt||7)+" pt"
-                                        : "89 mm wide at "+(st&&st.font_pt||7)+" pt, Nature single column (wider when a key is drawn)";
+  // mm has to go through CSS: the HTML width attribute is pixels, so width="89mm" drew it 89 px
+  const w = DRZOOM===1 && mm ? ' style="width:'+mm[0]+'mm"' : "";
+  wrap.innerHTML = '<img'+w+' src="/api/file'+q({name:fig, v:String(DRSEQ++)})
+                 + '" alt="dose-response figure">';
+  sizeEl.textContent = mm
+    ? mm[0]+" \u00d7 "+mm[1]+" mm at "+((st&&st.font_pt)||7)+" pt"
+      + (mm[0]<=90 ? " \u2014 Nature single column" : " \u2014 wider than one column, key included")
+      + (DRZOOM===1 ? "" : ", shown to fit")
+    : "";
+}
+// The paste shown as a grid, with one heading per column saying how it was read. A column
+// going somewhere unexpected is then visible straight away instead of showing up as an odd curve.
+function drGrid(g){
+  const box=$("#dr_grid");
+  if(!g || !g.rows.length){ box.innerHTML=""; return; }
+  const unit = drUnit(DRDS[DRCUR].unit);
+  let h='<div class="dgwrap"><table class="dgrid"><tr>';
+  g.headers.forEach((c,i)=>{
+    h += "<th"+(i===0?' class="conc"':"")+">"+esc(c.label)
+       + '<span class="r">'+(i===0 ? unit : (c.only_one ? "single value" : "replicate "+c.rep))
+       + "</span></th>";
+  });
+  h+="</tr>";
+  g.rows.forEach(row=>{
+    h+="<tr>"+row.map(v=>v==null ? '<td class="bad">\u2014</td>'
+                                 : "<td>"+(+v.toPrecision(8))+"</td>").join("")+"</tr>";
+  });
+  h+="</table></div>";
+  if(g.truncated) h+='<div class="small">showing the first '+g.rows.length+" of "+g.total+" rows</div>";
+  box.innerHTML=h;
 }
 async function drRun(){
   drGrab(); drSave(); drTabs();
@@ -5573,7 +5640,7 @@ async function drRun(){
       const body = {datasets:DRDS, settings:st};
       const r = await api("dr_run", {...body, which:[DRCUR]});
       const unit = drUnit(DRDS[DRCUR].unit);
-      drShow(r.figure, $("#dr_figwrap"), $("#dr_figsize"), st);
+      drShow(r.figure, $("#dr_figwrap"), $("#dr_figsize"), st, r.size_mm);
       $("#dr_fightitle").textContent = DRDS[DRCUR].name || "Figure";
       const ser = r.series || [];
       const nconc = Math.max(0, ...ser.map(x=>x.n_conc));
@@ -5582,6 +5649,7 @@ async function drRun(){
           + Math.max(...ser.flatMap(x=>x.points.map(p=>p.n)))+" replicates"
           + (ser[0].n_control ? ", plus "+ser[0].n_control+" control row at 0" : "")
         : "nothing parsed yet";
+      drGrid(r.grid);
       $("#dr_results").innerHTML = !ser.length ? '<div class="small">Nothing to fit yet.</div>'
         : r.bar ? drBarTable(ser, unit)
                   + '<div class="banner"><span>i</span><span>'
@@ -5594,15 +5662,19 @@ async function drRun(){
 
       const idxs=[...DRCOMB].sort((a,b)=>a-b);
       $("#dr_combocard").hidden = idxs.length<2;
+      $("#dr_combocard").querySelector("h3").textContent = DRMODE==="grid" ? "Grid of plots" : "Combined";
       if(idxs.length>=2){
-        const c = await api("dr_run", {...body, which:idxs});
-        drShow(c.figure, $("#dr_combowrap"), $("#dr_combosize"), st);
+        const c = await api("dr_run", {...body, which:idxs, mode:DRMODE});
+        drShow(c.figure, $("#dr_combowrap"), $("#dr_combosize"), st, c.size_mm);
         let h = c.bar ? drBarTable(c.series, drUnit(DRDS[idxs[0]].unit)) : drFitTable(c.series, drUnit(DRDS[idxs[0]].unit));
-        if((c.units||[]).length>1)
+        if(DRMODE==="grid")
+          h += '<div class="small">Each panel keeps its own unit and y label, so a nM curve and a '
+             + "\u00b5M bar chart can sit in one figure. Panels are lettered a, b, c\u2026</div>";
+        if(DRMODE!=="grid" && (c.units||[]).length>1)
           h += '<div class="banner warn"><span>\u26a0</span><span>These datasets are in different units ('
              + c.units.map(drUnit).join(", ")+"). The axis uses "+drUnit(DRDS[idxs[0]].unit)
              + " for all of them, so what is drawn is wrong \u2014 put them in the same unit first.</span></div>";
-        h += drCompare(c.series);
+        if(DRMODE!=="grid") h += drCompare(c.series);
         $("#dr_comboinfo").innerHTML = h;
       }
     }catch(e){ $("#dr_msg").textContent = (e && e.message) || String(e); }
@@ -5614,8 +5686,14 @@ function dropen(){
   drSync(); drRun();
 }
 ["dr_name","dr_title","dr_ylab","dr_paste"].forEach(id=>$("#"+id).addEventListener("input", drRun));
-["dr_unit","dr_norm","dr_plot","dr_hill","dr_bot","dr_means","dr_w","dr_h","dr_fs","dr_auto"]
+["dr_unit","dr_cols","dr_norm","dr_plot","dr_hill","dr_bot","dr_means","dr_w","dr_h","dr_fs","dr_auto"]
   .forEach(id=>$("#"+id).addEventListener("change", drRun));
+$("#dr_mover").onclick = () => { DRMODE="overlay"; $("#dr_mover").className="primary"; $("#dr_mgrid").className=""; drRun(); };
+$("#dr_mgrid").onclick = () => { DRMODE="grid"; $("#dr_mgrid").className="primary"; $("#dr_mover").className=""; drRun(); };
+$("#dr_vfit").onclick = () => { DRZOOM=0; $("#pane-dr").classList.remove("truesize");
+  $("#dr_vfit").className="primary"; $("#dr_v1").className=""; drRun(); };
+$("#dr_v1").onclick = () => { DRZOOM=1; $("#pane-dr").classList.add("truesize");
+  $("#dr_v1").className="primary"; $("#dr_vfit").className=""; drRun(); };
 $("#dr_del").onclick = () => {
   if(DRDS.length===1) DRDS[0]=drBlank(0);
   else {
@@ -5631,7 +5709,8 @@ $("#dr_make").onclick = async () => {
   try{
     if(!SID) SID = (await api("new")).sid;
     const idxs = DRCOMB.size>=2 ? [...DRCOMB].sort((a,b)=>a-b) : [DRCUR];
-    const r = await api("dr_figure", {datasets:DRDS, settings:drSettings(), which:idxs});
+    const r = await api("dr_figure", {datasets:DRDS, settings:drSettings(), which:idxs,
+                                      mode: idxs.length>1 ? DRMODE : "overlay"});
     if(r.error){ $("#dr_msg").textContent = r.error; return; }
     $("#dr_msg").textContent = "";
     $("#dr_out").innerHTML = '<div class="small">PDF and SVG keep the text editable; PNG at 600 dpi; '

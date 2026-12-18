@@ -47,11 +47,18 @@ MIN_TO_FIT = 4             # below this a fit is refused outright
 
 # ----------------------------------------------------------------- reading what was pasted
 def _num(txt, comma_dec):
+    """A number out of a spreadsheet cell, decimal comma included.
+
+    A dot is treated as a thousands separator ONLY when the same cell also has a comma
+    ("1.234,5" -> 1234.5). Anything else keeps the dot as a decimal point. Guessing from the
+    shape of the number instead cost real data: a dilution series step of 4.125 looks exactly
+    like a thousands-separated 4125, and was silently read as such.
+    """
     v = (txt or "").strip().strip('"').strip()
     if v == "":
         return None
-    if comma_dec:
-        v = re.sub(r"\.(?=\d{3}\b)", "", v).replace(",", ".")   # 1.234,5 -> 1234.5
+    if comma_dec and "," in v:
+        v = v.replace(".", "").replace(",", ".")
     try:
         f = float(v)
     except ValueError:
@@ -59,7 +66,77 @@ def _num(txt, comma_dec):
     return f if math.isfinite(f) else None
 
 
-def parse_table(text):
+def _read(text):
+    """Split a paste into cells once: both the fitting and the on-screen grid use this."""
+    raw = [l for l in (text or "").replace("\r", "").split("\n") if l.strip()]
+    if not raw:
+        return None
+    sep = "\t" if "\t" in raw[0] else (";" if ";" in raw[0] else ",")
+    comma_dec = sep != ","
+    cell = lambda c: (c or "").strip().strip('"').strip()
+    num = lambda c: _num(c, comma_dec)
+    rows = [l.split(sep) for l in raw]
+    head_row = (any(cell(c) != "" and num(c) is None for c in rows[0][1:])
+                or num(rows[0][0]) is None)
+    head = [cell(c) for c in rows[0]] if head_row else None
+    body = [r for r in (rows[1:] if head_row else rows) if any(cell(c) != "" for c in r)]
+    if not body:
+        return None
+    return {"head": head, "body": body, "ncol": max(len(r) for r in body),
+            "cell": cell, "num": num}
+
+
+def _col_names(r, columns):
+    """Who each value column belongs to.
+
+    With a heading row the headings decide, and repeating a heading marks replicates. With no
+    headings at all, columns are far more often replicates of one sample than different
+    samples - nobody measures two compounds and labels neither.
+    """
+    head, ncol = r["head"], r["ncol"]
+    mode = columns if columns in ("replicates", "separate") else ("separate" if head else "replicates")
+    names = []
+    for c in range(1, ncol):
+        nm = (head[c] if head and c < len(head) and head[c] else "")
+        if mode == "replicates":
+            nm = (head[1] if head and len(head) > 1 and head[1] else "") or "Signal"
+        names.append(nm or ("Data %d" % c if ncol > 2 else "Signal"))
+    return names, mode
+
+
+def describe_table(text, columns="auto", limit=200):
+    """The paste as the tool read it: one header per column saying what it is, then the numbers.
+
+    Shown beside the paste box so a column being taken the wrong way is visible rather than
+    something to deduce from a strange curve.
+    """
+    r = _read(text)
+    if not r:
+        return None
+    names, mode = _col_names(r, columns)
+    seen = {}
+    head = r["head"]
+    # With no heading row the paste has no names of its own, so the grid supplies plain ones:
+    # Conc, then Data 1, Data 2... A single box of data is nearly always one sample measured
+    # more than once, so those columns are replicates; an overlay is made from the datasets below.
+    heads = [{"role": "conc", "label": (head[0] if head and head[0] else "Conc")}]
+    for c, nm in enumerate(names, start=1):
+        seen[nm] = seen.get(nm, 0) + 1
+        label = (head[c] if head and c < len(head) and head[c] else "Data %d" % c)
+        heads.append({"role": "value", "label": label, "rep": seen[nm], "reps_of": nm})
+    nrep = {nm: n for nm, n in seen.items()}
+    for h in heads[1:]:
+        h["only_one"] = nrep[h["reps_of"]] == 1
+    out = []
+    for row in r["body"][:limit]:
+        x = r["num"](row[0] if row else None)
+        out.append([None if x is None else float(x)]
+                   + [r["num"](row[c]) if c < len(row) else None for c in range(1, r["ncol"])])
+    return {"headers": heads, "rows": out, "mode": mode,
+            "truncated": len(r["body"]) > limit, "total": len(r["body"])}
+
+
+def parse_table(text, columns="auto"):
     """A paste out of Excel: concentration in column 1, one column per replicate.
 
     Repeating a column heading marks replicates of the same sample, which is how one paste
@@ -67,35 +144,19 @@ def parse_table(text):
     is what a Dutch Excel writes. A row at concentration 0 is kept as the no-compound
     control: it is used for "% of control" and never fitted, since it cannot sit on a log axis.
     """
-    raw = [l for l in (text or "").replace("\r", "").split("\n") if l.strip()]
-    if not raw:
+    r = _read(text)
+    if not r:
         return []
-    sep = "\t" if "\t" in raw[0] else (";" if ";" in raw[0] else ",")
-    comma_dec = sep != ","
-    cell = lambda c: (c or "").strip().strip('"').strip()
-    rows = [l.split(sep) for l in raw]
-
-    head_row = (any(cell(c) != "" and _num(c, comma_dec) is None for c in rows[0][1:])
-                or _num(rows[0][0], comma_dec) is None)
-    head = [cell(c) for c in rows[0]] if head_row else None
-    body = [r for r in (rows[1:] if head_row else rows) if any(cell(c) != "" for c in r)]
-    if not body:
-        return []
-    ncol = max(len(r) for r in body)
-
-    names = []
-    for c in range(1, ncol):
-        nm = (head[c] if head and c < len(head) and head[c] else "")
-        names.append(nm or ("Series %d" % c if ncol > 2 else "Signal"))
+    names, _ = _col_names(r, columns)
     order = list(dict.fromkeys(names))
 
     buckets = {nm: {} for nm in order}
-    for r in body:
-        x = _num(r[0] if r else None, comma_dec)
+    for row in r["body"]:
+        x = r["num"](row[0] if row else None)
         if x is None:
             continue
-        for c in range(1, ncol):
-            y = _num(r[c] if c < len(r) else None, comma_dec)
+        for c in range(1, r["ncol"]):
+            y = r["num"](row[c]) if c < len(row) else None
             if y is None:
                 continue
             buckets[names[c - 1]].setdefault(x, []).append(y)
@@ -389,6 +450,7 @@ def make_figure(series, st, out, name="dose_response", exts=("png",)):
             fig.savefig(out / ("%s.%s" % (name, ext)), dpi=600 if ext == "png" else None)
             files.append("%s.%s" % (name, ext))
         plt.close(fig)
+    st["_size_mm"] = [round(w_mm, 1), round(h_mm, 1)]     # what was actually drawn, key included
     return files
 
 
@@ -421,3 +483,57 @@ def write_summary(series, st, out, name="dose_response"):
                 " ".join("%.4g" % v for v in s["reps"])] if f else [""] * 9)
                 + ["; ".join(s["flags"])])
     return ["%s.csv" % name]
+
+
+def make_grid(panels, st, out, name="dose_response_grid", exts=("png",), ncols=2):
+    """Several datasets as separate panels of one figure, lettered a, b, c...
+
+    The overlay answers "are these the same?"; a grid answers "here is each of them", which is
+    what a figure panel in a paper usually needs. Each panel keeps its own unit and y label, so
+    unlike the overlay a nM curve and a uM curve can sit in one figure honestly.
+    """
+    panels = [p for p in panels if any(s["points"] for s in p["series"])]
+    if not panels:
+        return []
+    font = float(st.get("font_pt") or 7)
+    style = dict(STYLE)
+    style.update({"font.size": font, "legend.fontsize": font - 0.5})
+    n = len(panels)
+    ncols = max(1, min(int(ncols or 2), n))
+    nrows = int(math.ceil(n / ncols))
+    pw, ph = st.get("panel_mm") or [89.0, 53.0]
+    with plt.rc_context(style):
+        fig, axs = plt.subplots(nrows, ncols, figsize=(pw * ncols / 25.4, ph * nrows / 25.4),
+                                squeeze=False)
+        for k, ax in enumerate(axs.flat):
+            if k >= n:
+                ax.set_visible(False)
+                continue
+            p = panels[k]
+            pst = dict(st)
+            pst["unit"] = p.get("unit") or st.get("unit")
+            (_draw_bars if is_bar(p["series"], st) else _draw_curve)(ax, p["series"], pst)
+            ax.set_xlabel("Conc. (%s)" % _unit(pst["unit"]))
+            ax.set_ylabel(p.get("ylab") or st.get("ylab") or "Signal")
+            # the letter sits out in the margin, as a journal sets it, so it never runs into
+            # the panel's own title
+            ax.text(-0.17, 1.04, chr(ord("a") + k), transform=ax.transAxes,
+                    fontweight="bold", fontsize=font + 1, va="bottom", ha="left")
+            if p.get("title"):
+                ax.set_title(p["title"], loc="left", fontsize=font, pad=3)
+            if len(p["series"]) > 1:
+                # make room first: a key dropped into a full panel lands on the tallest bar
+                lo, hi = ax.get_ylim()
+                ax.set_ylim(lo, hi * 1.3)
+                ax.legend(frameon=False, fontsize=font - 0.5, handlelength=1.4,
+                          loc="upper right", borderaxespad=0.2)
+        fig.tight_layout(pad=0.4)
+        out = Path(out)
+        out.mkdir(parents=True, exist_ok=True)
+        files = []
+        for ext in exts:
+            fig.savefig(out / ("%s.%s" % (name, ext)), dpi=600 if ext == "png" else None)
+            files.append("%s.%s" % (name, ext))
+        plt.close(fig)
+    st["_size_mm"] = [round(pw * ncols, 1), round(ph * nrows, 1)]
+    return files

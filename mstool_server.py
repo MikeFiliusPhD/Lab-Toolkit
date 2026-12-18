@@ -1186,7 +1186,7 @@ def _dr_series(payload, idxs):
         if i >= len(ds):
             continue
         d = ds[i]
-        ser = DR.parse_table(d.get("text") or "")
+        ser = DR.parse_table(d.get("text") or "", d.get("columns") or "auto")
         for sx in ser:
             if many and len(ser) > 1:
                 sx["name"] = "%s \u2013 %s" % (d.get("name") or "Dataset %d" % (i + 1), sx["name"])
@@ -1208,19 +1208,52 @@ def _dr_settings(payload, idxs):
     return st
 
 
+def _dr_panels(payload, idxs, st):
+    """One panel per dataset, each keeping its own unit and y label."""
+    ds = payload.get("datasets") or []
+    out = []
+    for i in idxs:
+        if i >= len(ds):
+            continue
+        d = ds[i]
+        ser = DR.parse_table(d.get("text") or "", d.get("columns") or "auto")
+        if not ser:
+            continue
+        DR.analyse(ser, {**st, "unit": d.get("unit") or "nM"})
+        out.append({"series": ser, "unit": d.get("unit") or "nM",
+                    "title": (d.get("title") or d.get("name") or "").strip(),
+                    "ylab": (d.get("ylab") or "").strip() or None})
+    return out
+
+
 def dr_run(s: Session, payload):
     """Fit one dataset, or several combined, and draw a PNG for the preview."""
     idxs = [int(i) for i in (payload.get("which") or [0])]
-    series = _dr_series(payload, idxs)
     st = _dr_settings(payload, idxs)
+    name = "preview_%s%s" % ("_".join(str(i) for i in idxs),
+                             "_grid" if payload.get("mode") == "grid" else "")
+    if payload.get("mode") == "grid" and len(idxs) > 1:
+        panels = _dr_panels(payload, idxs, st)
+        if not panels:
+            return {"series": [], "settings": st, "figure": None}
+        files = DR.make_grid(panels, st, s.dr_out, name, exts=("png",),
+                             ncols=int(payload.get("ncols") or 2))
+        flat = [x for p in panels for x in p["series"]]
+        return {"series": _dr_public(flat), "settings": st, "bar": False, "grid_view": True,
+                "figure": files[0] if files else None, "units": [], "size_mm": st.get("_size_mm"),
+                "stamp": time.time()}
+    series = _dr_series(payload, idxs)
     if not series:
         return {"series": [], "settings": st, "figure": None}
     DR.analyse(series, st)
-    name = "preview_%s" % "_".join(str(i) for i in idxs)
     files = DR.make_figure(series, st, s.dr_out, name, exts=("png",))
     units = sorted({(payload.get("datasets") or [{}])[i].get("unit") or "nM" for i in idxs})
+    ds = payload.get("datasets") or []
+    cur = ds[idxs[0]] if idxs and idxs[0] < len(ds) else {}
     return {"series": _dr_public(series), "settings": st, "bar": DR.is_bar(series, st),
             "figure": files[0] if files else None, "units": units,
+            "grid": DR.describe_table(cur.get("text") or "", cur.get("columns") or "auto"),
+            "size_mm": st.get("_size_mm"),
             "stamp": time.time()}
 
 
@@ -1237,12 +1270,21 @@ def _dr_public(series):
 def dr_figure(s: Session, payload):
     """The real thing: PDF, SVG, PNG and the CSV behind them."""
     idxs = [int(i) for i in (payload.get("which") or [0])]
-    series = _dr_series(payload, idxs)
     st = _dr_settings(payload, idxs)
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", st.get("title") or "dose_response").strip("_") or "dose_response"
+    if payload.get("mode") == "grid" and len(idxs) > 1:
+        panels = _dr_panels(payload, idxs, st)
+        if not panels:
+            return {"error": "nothing to plot", "files": []}
+        made = DR.make_grid(panels, st, s.dr_out, name, exts=("pdf", "svg", "png"),
+                            ncols=int(payload.get("ncols") or 2))
+        made += DR.write_summary([x for p in panels for x in p["series"]], st, s.dr_out, name)
+        s.say("Dose-response: %s (grid of %d panels)" % (name, len(panels)))
+        return {"files": made, "name": name}
+    series = _dr_series(payload, idxs)
     if not series:
         return {"error": "nothing to plot", "files": []}
     DR.analyse(series, st)
-    name = re.sub(r"[^A-Za-z0-9._-]+", "_", st.get("title") or "dose_response").strip("_") or "dose_response"
     made = DR.make_figure(series, st, s.dr_out, name, exts=("pdf", "svg", "png"))
     made += DR.write_summary(series, st, s.dr_out, name)
     s.say("Dose-response: %s (%d series, %s)" % (name, len(series), "bars" if DR.is_bar(series, st) else "curve"))

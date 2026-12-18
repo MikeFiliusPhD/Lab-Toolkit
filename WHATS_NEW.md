@@ -1,3 +1,27 @@
+# v1.56 — Dose-response: decimal fix and replicate columns
+
+**Dose-response**
+- **Fix, and an important one: a value like `4.125` was read as `4125`.** The decimal-comma
+  handling treated a dot followed by exactly three digits as a thousands separator
+  (`1.234,5` → 1234.5), and a dilution step of 4.125 fits that shape exactly. A dot is now a
+  thousands separator only when the same cell also holds a comma; otherwise it stays a decimal
+  point. Any curve with a 3-decimal concentration should be made again.
+- **Columns with no headings are now averaged as replicates**, instead of becoming one series
+  each. Nobody measures two compounds and labels neither.
+- New **Columns** setting per dataset: *Auto* (go by the headings), *Replicates of one sample*,
+  or *Separate samples* — so it is never left to a guess.
+- **The paste is now shown as a grid under the box**, one heading per column saying how it was
+  read: which column is the concentration, and which values are replicates of what. Tab stops in
+  the paste box can line up misleadingly; the grid shows what the tool actually took. With no
+  headings of your own the columns are called Conc, Data 1, Data 2…
+- **A grid of plots**, as well as the overlay. Press two or more datasets to combine, then choose
+  *One plot (overlay)* or *A grid of plots*: each dataset becomes its own lettered panel (a, b,
+  c…) in one figure. Panels keep their own unit and y label, so a nM curve and a µM bar chart
+  can sit in one figure honestly — which the overlay cannot do.
+- **The preview no longer swallows the page.** It is capped so the settings keep a usable width,
+  the settings column is wider, and a **100 % (true size)** button shows the figure at the size
+  it will print.
+
 # v1.55 — new tab: Dose-response
 
 **Dose-response (new)**
