@@ -1,3 +1,18 @@
+# v1.57 — a stray control in Compound options
+
+**Compound**
+- **Fix:** unticking *Label other m/z peaks in the spectrum* hid the threshold slider but left a
+  stranded line reading "label every ion above" with nothing under it. Two blocks in the options
+  panel shared the same id, so the hide only ever reached the first one; the second was leftover
+  markup from an older layout. Nothing it did affected a figure or a number.
+
+**Housekeeping (no effect on what the tool produces)**
+- `run_tests.sh` now runs the checks the repo actually ships. It used to run them in a mode that
+  hid the tool's own folder from Python, so every check failed on an import before testing
+  anything, and it also listed a browser suite that was never part of the repo.
+- The charge-degeneracy check moved to `tests/` and now fails the run on anything unexpected; it
+  used to print WRONG while the runner reported ok.
+
 # v1.56 — Dose-response: decimal fix and replicate columns
 
 **Dose-response**
