@@ -38,7 +38,6 @@ import json
 import math
 import os
 import re
-import sys
 import zlib
 
 # tomllib is standard library only from Python 3.11. Plenty of lab machines run an
@@ -2161,7 +2160,6 @@ def draw_ms_small(ax, res, st):
         ax.plot(x, yB, lw=lw * 0.7, color=col)
     else:
         ax.vlines(x, 0, yB, lw=lw * 0.8, color=col)
-    mx = y.max()
 
     # Anchor every label to the height of the stick it points at, as PLOTTED.
     #
@@ -3092,7 +3090,7 @@ def analyse_window(run, pk, proc, expected=None, mono=None, avg=None):
     if main is not None and (mono or avg) and not main.get("expected"):
         # A mass was typed and no series fits it: if the typed compound is there as a small
         # molecule ([M+H]+, [M+Na]+ …), that is the answer, not an unrelated series beside it
-        # (KD019: a 340 Da NHS ester read as "728.5 Da from 2+, 3+").
+        # (seen on a 340 Da NHS ester read as "728.5 Da from 2+, 3+").
         _M, _hits, _o = assign_small(mz, it, run.profile, mono, min_rel=float(proc.get("adduct_min_rel", 0.05)),
                                      avg=avg if not mono else None)
         if _hits:
