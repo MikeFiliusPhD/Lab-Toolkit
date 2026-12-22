@@ -2120,7 +2120,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.57 (2026-12-19)";
+const UI_VERSION = "1.58 (2026-12-22)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -5531,15 +5531,15 @@ const drIC = v => v==null ? "n/a" : (v>=100 ? v.toFixed(0) : v>=10 ? v.toFixed(1
 const drUnit = u => ({nM:"nM", uM:"\u00b5M", pM:"pM", mM:"mM"}[u] || u);
 
 function drFitTable(ser, unit){
-  let h='<table class="tbl"><tr><th>Series</th><th>IC50</th><th>95% CI</th><th>Hill</th>'
+  let h='<table class="tbl"><tr><th>Series</th><th>What</th><th>Value</th><th>95% CI</th><th>Hill</th>'
       + '<th>Top</th><th>Bottom</th><th>R&sup2;</th><th>n</th></tr>';
   ser.forEach(x=>{
     const f=x.fit;
     h+="<tr><td>"+esc(x.name)+"</td>" + (f
-      ? "<td><b>"+drIC(f.ic50)+" "+unit+"</b></td><td>"+(f.lo!=null ? drIC(f.lo)+" \u2013 "+drIC(f.hi) : "\u2014")+"</td>"
+      ? "<td>"+(f.rises ? "EC50" : "IC50")+"</td><td><b>"+drIC(f.ic50)+" "+unit+"</b></td><td>"+(f.lo!=null ? drIC(f.lo)+" \u2013 "+drIC(f.hi) : "\u2014")+"</td>"
       + "<td>"+f.hill.toFixed(2)+"</td><td>"+f.top.toFixed(0)+"</td><td>"+f.bottom.toFixed(0)+"</td>"
       + "<td>"+f.r2.toFixed(4)+"</td><td>"+f.n+"</td>"
-      : '<td colspan="7" class="small">not fitted</td>') + "</tr>";
+      : '<td colspan="8" class="small">no curve \u2014 see the note below</td>') + "</tr>";
   });
   return h+"</table>";
 }

@@ -1188,6 +1188,7 @@ def _dr_series(payload, idxs):
         d = ds[i]
         ser = DR.parse_table(d.get("text") or "", d.get("columns") or "auto")
         for sx in ser:
+            sx["unit"] = d.get("unit") or "nM"
             if many and len(ser) > 1:
                 sx["name"] = "%s \u2013 %s" % (d.get("name") or "Dataset %d" % (i + 1), sx["name"])
             elif many:
@@ -1219,6 +1220,8 @@ def _dr_panels(payload, idxs, st):
         ser = DR.parse_table(d.get("text") or "", d.get("columns") or "auto")
         if not ser:
             continue
+        for sx in ser:
+            sx["unit"] = d.get("unit") or "nM"
         DR.analyse(ser, {**st, "unit": d.get("unit") or "nM"})
         out.append({"series": ser, "unit": d.get("unit") or "nM",
                     "title": (d.get("title") or d.get("name") or "").strip(),

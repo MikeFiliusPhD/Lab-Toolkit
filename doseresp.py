@@ -169,8 +169,11 @@ def parse_table(text, columns="auto"):
             pts.append({"x": float(x), "mean": mean, "sd": sd, "n": len(vs), "values": vs})
         if not pts:
             continue
+        # Only an exact 0 is the no-compound control. A negative concentration is a typo or a
+        # stray cell, and treating it as a control fed it into "% of control".
         out.append({"name": nm,
-                    "zero": [p for p in pts if p["x"] <= 0],
+                    "zero": [p for p in pts if p["x"] == 0],
+                    "dropped": [p["x"] for p in pts if p["x"] < 0],
                     "points": [p for p in pts if p["x"] > 0]})
     return out
 
@@ -235,7 +238,11 @@ def fit_4pl(xs, ys, fix_top=None, fix_bottom=None, fix_hill=None):
     out = {"ic50": float(10.0 ** q["log_ic"]), "log_ic": float(q["log_ic"]),
            "top": float(q["top"]), "bottom": float(q["bottom"]), "hill": float(q["hill"]),
            "n": int(len(xs)), "dof": int(dof),
-           "r2": float(1 - ss / tss) if tss > 0 else 1.0,
+           # R2 is meaningless when the signal never varies: 1 - 0/0 is not a perfect fit, it is
+           # no fit at all. Reporting 1.0000 there made an inactive compound look like the best
+           # data in the set.
+           "r2": float(1 - ss / tss) if tss > 0 else None,
+           "rmse": float(math.sqrt(ss / len(xs))) if len(xs) else 0.0,
            "lo": None, "hi": None}
     if dof > 0 and np.all(np.isfinite(pcov)):
         se = float(np.sqrt(abs(pcov[0][0])))
@@ -268,6 +275,9 @@ def analyse(series, st):
         s["flags"] = []
         s["fit"] = None
         s["reps"] = []
+        if s.get("dropped"):
+            s["flags"].append("ignored %d row(s) with a negative concentration (%s)"
+                              % (len(s["dropped"]), ", ".join("%g" % v for v in s["dropped"])))
         pts = s["points"]
         if len(pts) < MIN_TO_FIT:
             if pts:
@@ -283,14 +293,47 @@ def analyse(series, st):
         if not s["fit"]:
             s["flags"].append("the fit did not converge")
             continue
-        if not (min(p["x"] for p in pts) <= s["fit"]["ic50"] <= max(p["x"] for p in pts)):
-            s["flags"].append("IC50 is outside the measured range, so it is extrapolated")
-        if s["fit"]["lo"] is None:
-            s["flags"].append("no confidence interval: too few points for the free parameters")
+        # A 4PL will fit anything. On a compound that does nothing it returns an IC50 at the
+        # edge of the range with top == bottom, and used to report R2 = 1.0000 beside it - the
+        # most confident-looking output the tab can produce, for a flat line. An inactive
+        # compound is a normal result in a screen, so refuse the number rather than dress it up.
+        f = s["fit"]
+        means = [p["mean"] for p in pts]
+        rng = max(means) - min(means)
+        span = abs(f["top"] - f["bottom"])
+        if rng <= 0:
+            s["flags"].append("the signal is the same at every concentration, so there is "
+                              "nothing to fit: no IC50")
+            s["fit"] = None
+        elif f["r2"] is None or f["r2"] < 0.5:
+            s["flags"].append("a dose-response curve does not describe this data (R² = %s): "
+                              "no IC50" % ("n/a" if f["r2"] is None else "%.2f" % f["r2"]))
+            s["fit"] = None
+        elif span < 2 * f["rmse"]:
+            s["flags"].append("the change across the range is no bigger than the scatter in the "
+                              "data: no IC50")
+            s["fit"] = None
+        if s["fit"]:
+            # Which way the curve runs, measured rather than guessed from the Hill sign: a
+            # rising curve can come out as top < bottom with a positive Hill, so the sign alone
+            # misses it. A rising readout (agonist, binding) has an EC50, not an IC50, and the
+            # figure used to label every number "IC50" whichever way it went.
+            lo_x, hi_x = min(p["x"] for p in pts), max(p["x"] for p in pts)
+            curve = _model(f["log_ic"], f["top"], f["bottom"], f["hill"])
+            f["rises"] = bool(curve(hi_x) > curve(lo_x))
+            if f["rises"]:
+                s["flags"].append("the signal rises with concentration, so this is an EC50 "
+                                  "(the midpoint of an increase), not an IC50")
+            if not (min(p["x"] for p in pts) <= f["ic50"] <= max(p["x"] for p in pts)):
+                s["flags"].append("IC50 is outside the measured range, so it is extrapolated")
+            if f["lo"] is None:
+                s["flags"].append("no confidence interval: the fit does not pin the IC50 down")
 
         # One curve per replicate as well. On real data the spread between replicate fits is
         # usually wider than the confidence interval of a single pooled curve, and it is the
         # honest error bar on an IC50 - so both are reported and the user can see the gap.
+        if not s["fit"]:
+            continue
         nrep = max(len(p["values"]) for p in pts)
         if nrep > 1:
             for i in range(nrep):
@@ -382,7 +425,9 @@ def _draw_curve(ax, series, st):
     fitted = [s for s in series if s.get("fit")]
     for i, s in enumerate(fitted):
         col = PALETTE[series.index(s) % len(PALETTE)] if len(series) > 1 else "#000000"
-        ax.text(0.98, 0.95 - i * 0.085, "IC50 = %s %s" % (fmt_ic(s["fit"]["ic50"]), unit),
+        ax.text(0.98, 0.95 - i * 0.085,
+                "%s = %s %s" % ("EC50" if s["fit"].get("rises") else "IC50",
+                                fmt_ic(s["fit"]["ic50"]), unit),
                 transform=ax.transAxes, ha="right", va="top", style="italic", color=col)
 
 
@@ -459,26 +504,28 @@ def write_summary(series, st, out, name="dose_response"):
     unit = _unit(st.get("unit"))
     with open(out / ("%s.csv" % name), "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["series", "conc_%s" % (st.get("unit") or "x"), "mean", "sd", "n", "values"])
+        w.writerow(["series", "conc", "unit", "mean", "sd", "n", "values"])
         for s in series:
+            u = _unit(s.get("unit") or st.get("unit") or "")
             for p in sorted(s["points"], key=lambda q: -q["x"]):
-                w.writerow([s["name"], "%g" % p["x"], "%.6g" % p["mean"], "%.6g" % p["sd"],
+                w.writerow([s["name"], "%g" % p["x"], u, "%.6g" % p["mean"], "%.6g" % p["sd"],
                             p["n"], " ".join("%.6g" % v for v in p["values"])])
             for p in s["zero"]:
-                w.writerow([s["name"], "0 (control)", "%.6g" % p["mean"], "%.6g" % p["sd"],
+                w.writerow([s["name"], "0 (control)", u, "%.6g" % p["mean"], "%.6g" % p["sd"],
                             p["n"], " ".join("%.6g" % v for v in p["values"])])
         w.writerow([])
-        w.writerow(["series", "IC50_%s" % (st.get("unit") or ""), "CI_low", "CI_high",
-                    "hill", "top", "bottom", "r2", "n", "replicate_IC50s", "notes"])
+        w.writerow(["series", "which", "value", "unit", "CI_low", "CI_high",
+                    "hill", "top", "bottom", "r2", "n", "replicate_values", "notes"])
         for s in series:
             f = s.get("fit")
-            w.writerow([s["name"]] + ([
-                "%.6g" % f["ic50"],
+            u = _unit(s.get("unit") or st.get("unit") or "")
+            w.writerow([s["name"], ("EC50" if f and f.get("rises") else "IC50") if f else ""] + ([
+                "%.6g" % f["ic50"], u,
                 "%.6g" % f["lo"] if f["lo"] else "",
                 "%.6g" % f["hi"] if f["hi"] else "",
                 "%.4g" % f["hill"], "%.6g" % f["top"], "%.6g" % f["bottom"],
-                "%.5f" % f["r2"], f["n"],
-                " ".join("%.4g" % v for v in s["reps"])] if f else [""] * 9)
+                ("%.5f" % f["r2"]) if f["r2"] is not None else "", f["n"],
+                " ".join("%.4g" % v for v in s["reps"])] if f else [""] * 10)
                 + ["; ".join(s["flags"])])
     return ["%s.csv" % name]
 

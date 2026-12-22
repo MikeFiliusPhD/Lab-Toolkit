@@ -1,3 +1,29 @@
+# v1.58 — Dose-response: no more IC50 for a compound that does nothing
+
+Found while checking the tab against awkward data rather than good data. All of these are in
+Dose-response; nothing else changed.
+
+- **A flat, inactive compound used to come back with an IC50 and R² = 1.0000.** A 4PL will fit
+  anything: on a flat line it returns top = bottom and an IC50 at the edge of the range, and the
+  R² formula reduces to 1 - 0/0, which was being reported as a perfect fit. That is the most
+  confident-looking output the tab can produce, for a compound with no activity — and an
+  inactive compound is a normal result in a screen. The number is now refused, with the reason
+  shown instead: the signal is the same at every concentration, or a dose-response curve does
+  not describe this data (R² below 0.5), or the change across the range is no bigger than the
+  scatter.
+- **R² is no longer reported as 1.0000 when the signal never varies.** It is undefined there.
+- **A rising curve is now called an EC50, not an IC50**, in the figure and in the table. The
+  direction is measured by evaluating the fitted curve at both ends, because a rising curve can
+  come out as top < bottom with a positive Hill slope, so the Hill sign alone misses it. An
+  agonist or binding readout was being labelled IC50.
+- **A negative concentration was being treated as a no-compound control** and fed into
+  "% of control". Only an exact 0 is a control now; negative rows are ignored and listed.
+- **The CSV now carries the unit on every row.** A grid figure can mix a nM panel and a µM
+  panel, and every row was written under the first panel's unit. The fit block also says
+  whether each number is an IC50 or an EC50.
+
+Checked against Mike's own TR-FRET data: unchanged at 2.18 nM.
+
 # v1.57 — a stray control in Compound options
 
 **Compound**
