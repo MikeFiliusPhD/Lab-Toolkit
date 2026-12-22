@@ -172,6 +172,13 @@
   #pane-str .svfile:hover{border-color:var(--blue);color:var(--ink)}
   #pane-str .svfile input{display:none}
   #pane-str .st{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  /* two copies of one file sit on top of each other and look like one structure that will not
+     switch off; say so where the structures are listed, with the fix next to it */
+  #pane-str .dupwarn{margin:6px 0 2px;padding:8px 10px;border:1px solid #F0D9A8;background:#FFF6E5;
+    border-radius:8px;font-size:12.5px;line-height:1.45}
+  #pane-str .dupwarn button{margin-left:6px;padding:2px 8px;width:auto;font-size:12px;
+    border:1px solid #D9B978;border-radius:6px;background:#fff;cursor:pointer}
+  #pane-str .dupwarn button:hover{border-color:#B8933F}
   #pane-str .st.off{opacity:.5}
   #sv-presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #pane-str .preset{text-align:left;padding:7px 10px}
@@ -2120,7 +2127,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.58 (2026-12-22)";
+const UI_VERSION = "1.59 (2026-12-22)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }

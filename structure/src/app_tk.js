@@ -137,6 +137,7 @@ async function loadText(text, format, name) {
   const data3 = structure.cell.obj.data;
   const chains = chainsOf(data3);
   st.chains = chains;
+  st.atoms = data3.elementCount;
   const largest = chains.reduce((m, c) => (c.n > (m ? m.n : -1) ? c : m), null);
   chains.forEach(c => st.parts.push(newPart(c.id === largest.id ? 'target' : 'other', `Chain ${c.id}`, { kind: 'chain', chain: c.id }, `${c.n} res${c.desc ? ' · ' + c.desc : ''}`)));
   if (hasHet(data3)) st.parts.push(newPart('het', 'Ligands & glycans', { kind: 'het' }, 'non-polymer'));
@@ -590,15 +591,37 @@ function partCard(st, part) {
    <div class="row"><label>Opacity</label><input type="range" min="0.1" max="1" step="0.05" value="${part.alpha}" data-act="alpha" data-s="${st.id}" data-p="${part.id}"><span class="val">${Math.round(part.alpha * 100)}%</span></div>
   </details></div>`;
 }
+// Two loads of the same file sit exactly on top of each other, so the viewer looks normal
+// while half of what is drawn cannot be reached from the part you are clicking. Same name, same
+// atom count and same chains is a duplicate for this purpose - two genuinely different files
+// that matched all three would be the same structure anyway.
+function duplicateGroups() {
+  const by = new Map();
+  for (const st of S.structs) {
+    const key = st.name + '|' + st.atoms + '|' + st.chains.map(c => c.id + ':' + c.n).join(',');
+    if (!by.has(key)) by.set(key, []);
+    by.get(key).push(st);
+  }
+  return [...by.values()].filter(g => g.length > 1);
+}
+function copyLabel(st) {
+  const g = duplicateGroups().find(x => x.includes(st));
+  return g ? ` (copy ${g.indexOf(st) + 1} of ${g.length})` : '';
+}
 function render() {
   const st0 = S.structs[0];
   $('#sv-empty').hidden = S.structs.length > 0;
-  $('#sv-structs').innerHTML = S.structs.length ? S.structs.map(st => `<div class="st ${st.visible ? '' : 'off'}"><span><b>${esc(st.name)}</b> <span class="muted">chain${st.chains.length > 1 ? 's' : ''} ${st.chains.map(c => esc(c.id)).join(', ')}</span></span>
-   <span><button class="ic" title="${st.visible ? 'Hide' : 'Show'} this structure" data-act="stvis" data-s="${st.id}">${st.visible ? '◉' : '○'}</button><button class="ic" title="Remove" data-act="strm" data-s="${st.id}">✕</button></span></div>`).join('') : '<p class="muted">No structure loaded.</p>';
+  const dups = duplicateGroups();
+  const dupWarn = !dups.length ? '' : `<div class="dupwarn">\u26a0 ${dups.map(g =>
+      `<b>${esc(g[0].name)}</b> is loaded ${g.length} times, each copy exactly on top of the last.`).join(' ')}
+     Hiding a chain only changes the copy it belongs to, so the cartoon looks as if it will not switch off.
+     <button class="ic" data-act="dedup">Remove the extra copies</button></div>`;
+  $('#sv-structs').innerHTML = dupWarn + (S.structs.length ? S.structs.map(st => `<div class="st ${st.visible ? '' : 'off'}"><span><b>${esc(st.name)}</b> <span class="muted">chain${st.chains.length > 1 ? 's' : ''} ${st.chains.map(c => esc(c.id)).join(', ')}</span></span>
+   <span><button class="ic" title="${st.visible ? 'Hide' : 'Show'} this structure" data-act="stvis" data-s="${st.id}">${st.visible ? '◉' : '○'}</button><button class="ic" title="Remove" data-act="strm" data-s="${st.id}">✕</button></span></div>`).join('') : '<p class="muted">No structure loaded.</p>');
   $('#sv-presets').innerHTML = Object.entries(PRESETS).map(([k, P]) => `<button class="preset ${S.scene.preset === k ? 'on' : ''}" data-act="preset" data-k="${k}">${P.label}${k === 'flat' ? ' <small>default</small>' : ''}</button>`).join('');
   $('#sv-bg').value = S.scene.bg; $('#sv-outline').value = S.scene.outline; $('#sv-outlineV').textContent = S.scene.outline ? S.scene.outline : 'off';
   $('#sv-shadows').checked = S.scene.shadows; $('#sv-fog').checked = S.scene.fog;
-  $('#sv-parts').innerHTML = S.structs.map(st => `${S.structs.length > 1 ? `<h4>${esc(st.name)}</h4>` : ''}${st.parts.map(p => partCard(st, p)).join('')}`).join('');
+  $('#sv-parts').innerHTML = S.structs.map(st => `${S.structs.length > 1 ? `<h4>${esc(st.name)}${esc(copyLabel(st))}</h4>` : ''}${st.parts.map(p => partCard(st, p)).join('')}`).join('');
   const canIf = st0 && st0.chains.length > 1;
   $('#sv-ifRoles').textContent = !st0 ? '' : !canIf ? `${st0.name} has one protein chain, so there is no interface to show.` : (S.iface.confirmed ? roleSummary(st0) : 'Binder and target not set yet');
   for (const id of ['#sv-ifOn', '#sv-ifSet', '#sv-ifFocus', '#sv-ifR', '#sv-ifLab']) $(id).disabled = !canIf;
@@ -637,6 +660,18 @@ function bind() {
       if (act === 'stvis') { st.visible = !st.visible; setSubtreeVisibility(S.plugin.state.data, st.dataRef, !st.visible); setTimeout(() => S.plugin.managers.camera.reset(), 50); return render(); }
       return run('Removing…', async () => { if (S.structs[0] === st) { await clearInterface(); S.iface.on = false; S.iface.confirmed = false; }
         await S.plugin.build().delete(st.dataRef).commit(); S.structs = S.structs.filter(x => x !== st); }); }
+    if (act === 'dedup') {
+      const extra = duplicateGroups().flatMap(g => g.slice(1));
+      if (!extra.length) return;
+      return run('Removing the extra copies\u2026', async () => {
+        for (const st of extra) {
+          if (S.structs[0] === st) { await clearInterface(); S.iface.on = false; S.iface.confirmed = false; }
+          await S.plugin.build().delete(st.dataRef).commit();
+          S.structs = S.structs.filter(x => x !== st);
+        }
+        S.plugin.managers.camera.reset();
+      });
+    }
     if (act === 'selclear') { clearSelection(); return; }
     if (act === 'selzoom' || act === 'mkgrp') { const st = S.structs.find(x => x.id === +el.dataset.s); if (!st) return;
       if (act === 'selzoom') return zoomToSelection(st);
@@ -671,9 +706,18 @@ function bind() {
   $('#sv-pdbGo').addEventListener('click', () => run('Fetching from RCSB…', async () => { try { await loadPdbId($('#sv-pdbId').value); } catch (e) { throw new Error(/fetch|download/i.test(e.message) ? 'Could not reach RCSB PDB (' + e.message + '). Check the internet connection, or download the file and drop it here.' : e.message); } }));
   $('#sv-afGo').addEventListener('click', () => run('Fetching from AlphaFold DB…', async () => { try { await loadAlphaFold($('#sv-afId').value); } catch (e) { throw new Error(/fetch|download/i.test(e.message) ? 'Could not reach AlphaFold DB (' + e.message + '). Check the internet connection.' : e.message); } }));
   const vp = $('#sv-viewer');
-  vp.addEventListener('dragover', e => { e.preventDefault(); vp.classList.add('drop'); });
-  vp.addEventListener('dragleave', () => vp.classList.remove('drop'));
-  vp.addEventListener('drop', e => { e.preventDefault(); vp.classList.remove('drop'); const fs = [...e.dataTransfer.files]; run('Loading…', async () => { for (const f of fs) await loadFile(f); }); });
+  // Mol* installs its own drag-and-drop on the viewport it owns, inside this element. A file
+  // dropped on the 3D view therefore landed twice: once through Mol*'s handler, which loads it
+  // with its own default representation, and once through ours. The extra copy is not in
+  // S.structs, so it cannot be switched off from Parts - it looks like a structure drawn twice
+  // where hiding a chain only dims one of them.
+  // These listeners run in the CAPTURE phase, which reaches this element before anything inside
+  // it, and stop the event there, so only our loader ever sees the file.
+  const stop = e => { e.preventDefault(); e.stopPropagation(); };
+  vp.addEventListener('dragover', e => { stop(e); vp.classList.add('drop'); }, true);
+  vp.addEventListener('dragenter', stop, true);
+  vp.addEventListener('dragleave', () => vp.classList.remove('drop'), true);
+  vp.addEventListener('drop', e => { stop(e); vp.classList.remove('drop'); const fs = [...e.dataTransfer.files]; run('Loading…', async () => { for (const f of fs) await loadFile(f); }); }, true);
   $('#sv-bg').addEventListener('change', e => { S.scene.bg = e.target.value; applyScene(); });
   $('#sv-outline').addEventListener('input', e => { S.scene.outline = +e.target.value; $('#sv-outlineV').textContent = S.scene.outline || 'off'; applyScene(); });
   $('#sv-shadows').addEventListener('change', e => { S.scene.shadows = e.target.checked; applyScene(); });

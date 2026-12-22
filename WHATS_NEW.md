@@ -1,3 +1,20 @@
+# v1.59 — Structure: a dropped file was being loaded twice
+
+**Structure**
+- **Fix: dropping a .pdb or .cif on the 3D view loaded it twice.** Mol* installs its own
+  drag-and-drop on the viewport inside our panel, so the file went through Mol*'s loader as well
+  as ours. Mol*'s copy is not in the Parts list, so it could not be switched off: the structure
+  looked as if it were drawn twice, and hiding a chain only dimmed one of the two. Dropping on a
+  tile from the home screen, or choosing a file, were never affected — which is why it looked
+  like the file was at fault. The drop is now caught before Mol* ever sees it.
+- **Loading one file twice on purpose put two copies exactly on top of each other, with nothing
+  on screen saying so.** The Parts list then showed every chain twice under two identical headings, and
+  switching a chain's cartoon off only changed one copy — so the cartoon looked as if it would
+  not turn off. A warning now appears above the loaded structures naming the file and how many
+  copies are loaded, with **Remove the extra copies** beside it.
+- When more than one structure is loaded, the Parts headings say which copy each group belongs
+  to: *(copy 1 of 2)*.
+
 # v1.58 — Dose-response: no more IC50 for a compound that does nothing
 
 Found while checking the tab against awkward data rather than good data. All of these are in
