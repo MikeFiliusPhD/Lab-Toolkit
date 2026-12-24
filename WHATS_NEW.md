@@ -1,3 +1,34 @@
+# v1.60 — BLI: the model follows what you built, not what fits best
+
+**Declare the construct, not the equation.** The BLI Model options are now
+"What did you measure?" — monovalent, bivalent, multivalent, or not sure — plus
+a separate *Correct for mass transport* checkbox. Mass transport is a property of
+the experiment (loading, analyte size, shaking), not of the construct, so it
+applies on top of whichever stoichiometry you declare rather than competing with it.
+
+**Three new models.** Bivalent analyte (1:2), bivalent + mass transport,
+heterogeneous ligand, and 1:1 + mass transport join the 1:1 Langmuir fit. The
+transport models are fitted as a dimensionless transport number, so "no transport
+limitation" sits inside the fitted range and the model collapses cleanly onto 1:1
+instead of diverging.
+
+**A model check, not a model chooser.** All models are fitted and ranked by AICc,
+but the tool reports the one your construct implies and never silently swaps it.
+When the declared model does not hold, the panel gives the likely causes and the
+experiment that would settle each one — and says plainly when the data cannot
+distinguish them. A loading density series is detected automatically from the
+loading already recorded in the .frd files.
+
+**AICc on thinned data.** Octet samples at 5 Hz, but neighbouring points are not
+independent; feeding that straight into AICc inflates every margin. Curves are
+thinned before comparison, which keeps the ranking honest and the ODE models fast.
+
+**Figures match the rest of the toolkit.** A shared house style (89 mm single
+column, 7 pt, 0.6 pt rules, black axes, 600 dpi) now backs the BLI model figures,
+and figures are saved at exactly the width requested — previously `bbox_inches`
+cropped the canvas to its content, so the column width you picked was not the
+width you got.
+
 # v1.59 — Structure: a dropped file was being loaded twice
 
 **Structure**

@@ -387,6 +387,116 @@ def _windows(d, win):
     return ma, md
 
 
+# ---------------------------------------------------------------- model comparison
+import blimodels as BM          # noqa: E402  (kept here: optional, heavier deps)
+import figstyle as FS           # noqa: E402
+
+
+def _decimate(data, per_phase=400):
+    """Thin each curve before model comparison.
+
+    Octet samples at 5 Hz, but neighbouring points are not independent - the
+    signal is far smoother than the sampling rate.  AICc assumes independent
+    residuals, so feeding it 5 Hz data inflates n and exaggerates every AICc
+    gap.  Thinning to roughly the timescale the signal actually varies on keeps
+    the ranking and stops the margins being fiction.  It also keeps the ODE
+    models fast enough to run on every analysis.
+    """
+    out = []
+    for d in data:
+        nd = dict(d)
+        for ph, yk in (("ta", "ya"), ("td", "yd")):
+            t = d.get(ph)
+            if t is None or len(t) <= per_phase:
+                continue
+            idx = np.linspace(0, len(t) - 1, per_phase).round().astype(int)
+            nd[ph], nd[yk] = t[idx], d[yk][idx]
+        out.append(nd)
+    return out
+
+
+def fig_model(f, out_base, title, width="single"):
+    """Declared-model fit with its residual strip, in the house style."""
+    plt = FS.plt()
+    from matplotlib.gridspec import GridSpec
+    fig = plt.figure(figsize=FS.size(width, 62))
+    gs = GridSpec(2, 1, height_ratios=[2.5, 1], hspace=0.14,
+                  left=0.145, right=0.965, top=0.90, bottom=0.135)
+    ax, axr = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+    concs = sorted({d["row"]["conc_nM"] for d in f["data"]})
+    col = colours(concs)
+    for d, (ra, rd) in zip(f["data"], f["fits"]):
+        c = col[d["row"]["conc_nM"]]
+        if rd is None:
+            t, y, m = d["ta"], d["ya"], ra
+        else:
+            t = np.concatenate([d["ta"], d["td"]])
+            y = np.concatenate([d["ya"], d["yd"]])
+            m = np.concatenate([ra, rd])
+        ax.plot(t, y, lw=0, marker=".", ms=0.7, color=c, alpha=.55, rasterized=True)
+        ax.plot(t, m, lw=0.9, color=FS.INK)
+        axr.plot(t, (y - m) * 1000, lw=0.35, color=c, rasterized=True)
+    axr.axhline(0, lw=0.5, color=FS.INK, zorder=0)
+    ax.tick_params(labelbottom=False)
+    lim = max(abs(np.array(axr.get_ylim())))
+    axr.set_ylim(-lim, lim)
+    # hold both panels to the data range: the default pads it and the last tick
+    # label then falls off the fixed-width canvas
+    t_hi = max(float(d["td"][-1]) if d["td"] is not None else float(d["ta"][-1])
+               for d in f["data"])
+    t_lo = min(float(d["ta"][0]) for d in f["data"])
+    for a in (ax, axr):
+        a.set_xlim(t_lo, t_hi)
+    ax.set_ylabel("Response (nm)")
+    axr.set_ylabel("Resid. (pm)")
+    axr.set_xlabel("Time (s)")
+    # RMSE rides in the title: anywhere inside the axes it eventually sits on a curve
+    ax.set_title(f"{title}  \u00b7  RMSE {f['rmse'] * 1000:.1f} pm", loc="left", pad=3)
+    return FS.save(fig, out_base)
+
+
+def run_models(data, opts, out_dir, title=""):
+    """Fit the declared model and the alternatives; compare and interpret.
+
+    The declared construct decides what is reported.  The alternatives are
+    fitted only so the tab can say whether the declaration held - never to
+    replace it.
+    """
+    declared = opts.get("construct") or "unknown"
+    transport = bool(opts.get("transport"))
+    rshared = opts.get("rmax", "shared") == "shared"
+    win = _win(opts)
+    thin = _decimate(data)
+
+    base = BM.fit(thin, "m11", rmax_shared=rshared, win=win)
+    if base is None:
+        return {"ok": False, "error": "no model converged"}
+    fits = {"m11": base}
+    for m in ("mtl", "biv", "het", "biv_mtl"):
+        fits[m] = BM.fit(thin, m, rmax_shared=rshared, win=win, seed=base)
+
+    rows = BM.compare(list(fits.values()))
+    loadings = [d["row"].get("loading_nm") for d in data]
+    rep = BM.interpret(declared, rows, loadings=loadings)
+    out = {"ok": True, "declared": declared, "transport": transport,
+           "rows": rows, "report": rep, "n_points": base["n_points"],
+           "expected": BM.expected_model(declared, transport)}
+
+    show = out["expected"] or (rows[0]["model"] if rows else None)
+    f = fits.get(show)
+    if f:
+        out["reported"] = {"model": show, "label": BM.LABEL[show],
+                           "par": f["par"], "rmax": f["rmax"], "rmse": f["rmse"],
+                           "KD_nM": f["KD_nM"], "kd_quotable": f["kd_quotable"]}
+        out["figure"] = fig_model(f, os.path.join(out_dir, "model_fit"),
+                                  f"{title} \u2014 {BM.LABEL[show]}" if title else BM.LABEL[show])
+    best = rows[0]["model"] if rows else None
+    if best and best != show and fits.get(best):
+        out["figure_best"] = fig_model(fits[best], os.path.join(out_dir, "model_best"),
+                                       f"{BM.LABEL[best]} (best fit)")
+    return out
+
+
 def fit_global(data, rmax_shared=True, drift="none", win=(0, 1e9, 0, 1e9)):
     """Global 1:1: kon, koff shared; Rmax shared or per sensor; optional linear drift shared."""
     data = [d for d in data if d["row"].get("conc_nM")]
@@ -1144,6 +1254,13 @@ def _run_kin(exps, opts, out_dir, res, say):
     res["excluded"] = [{"sensor": r["sensor"], "conc_nM": r["conc_nM"]} for r in excl]
     res["concs"] = sorted({d["row"]["conc_nM"] for d in data})
     res["figures"]["publication"] = fig_publication(g, win, os.path.join(out_dir, "publication"), opts.get("figure", {}), ex_data)
+    # model comparison against the declared construct (v1.60)
+    if opts.get("construct"):
+        try:
+            res["models"] = run_models(data, opts, out_dir, f"{e['name']} \u00b7 {an or 'analyte'}")
+        except Exception as exc:                      # never lose the 1:1 result to this
+            res["models"] = {"ok": False, "error": str(exc)}
+            res["warnings"].append(f"model comparison failed: {exc}")
     # table + method note
     with open(os.path.join(out_dir, "bli_results.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
@@ -1175,6 +1292,15 @@ def _run_kin(exps, opts, out_dir, res, say):
             extra.append(f"Theoretical Rmax = loading x {rc['mw_analyte_kda']:g} kDa / {rc['mw_ligand_kda']:g} kDa"
                          + (f" x {rc['sites']:g} sites" if rc["sites"] != 1 else "")
                          + f"; fitted Rmax is {min(pcts):.0f}–{max(pcts):.0f} % of it.")
+    mdl = res.get("models")
+    if mdl and mdl.get("ok"):
+        rep, rows_m = mdl["report"], mdl["rows"]
+        extra.append(
+            f"Declared construct: {rep.get('construct', 'undeclared')}"
+            + (f"; reported model {mdl['reported']['label']}" if mdl.get("reported") else "")
+            + ". Model comparison by AICc on thinned data ("
+            + ", ".join(f"{r['label']} {r['daicc']:+.0f}" for r in rows_m) + "). "
+            + rep.get("headline", ""))
     if excl:
         extra.append("Excluded from fitting: " + ", ".join(f"{r['sensor']} ({fmt_conc(r['conc_nM'])})" for r in excl) + ".")
     missing = [n for k, n in (("buffer", "buffer-only loaded tip"), ("reftip", "reference tip")) if not res["controls"][k]]

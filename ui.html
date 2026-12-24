@@ -415,6 +415,29 @@
   tr.sub td{color:var(--muted,#6b6a64);font-size:12px}
   .bhow p{margin:6px 0}
   #bqcrows td,#bfittables td{white-space:nowrap}
+  .mdl{margin-top:14px}
+  .mdl tr.exp td{background:var(--blue-soft)}
+  .mdl .tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;
+            border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .mdl .tag.best{border-color:var(--green);color:var(--green)}
+  .mdl .tag.exp{border-color:var(--blue);color:var(--blue)}
+  .mdl .verdict{border-left:3px solid var(--green);background:#F3F8F5;
+                padding:10px 12px;border-radius:0 8px 8px 0;margin-top:10px}
+  .mdl .verdict.warn{border-left-color:var(--orange);background:var(--orange-soft)}
+  .mdl .verdict.weak{border-left-color:var(--blue);background:var(--blue-soft)}
+  .mdl .verdict h4{margin:0 0 4px;font-size:13px}
+  .mdl .verdict p{margin:0;font-size:12.5px;white-space:normal}
+  .mdl .why .item{font-size:12.5px;margin-bottom:8px;white-space:normal}
+  .mdl .why .chk2{font-size:11.5px;color:var(--muted);margin-top:3px;padding-left:12px;
+                  border-left:2px solid var(--line)}
+  .mdl .lim{margin-top:9px;font-size:11.5px;color:var(--orange);display:flex;gap:7px;
+            align-items:flex-start;white-space:normal}
+  .mdl .lim b{flex:none}
+  .mdl details>summary{font-size:11.5px;color:var(--blue);cursor:pointer;list-style:none;
+                       padding:4px 0;user-select:none;margin-top:8px}
+  .mdl details>summary::-webkit-details-marker{display:none}
+  .mdl details>summary::before{content:"\25B8";display:inline-block;margin-right:5px}
+  .mdl details[open]>summary::before{content:"\25BE"}
   .bdl{display:grid;grid-template-columns:170px 1fr;gap:5px 12px;margin:0;font-size:12.5px;line-height:1.45}
   .bdl dt{font-weight:600}.bdl dd{margin:0;color:var(--muted)}
   .bswatches{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
@@ -1567,10 +1590,18 @@
     <section class="bpane" data-step="3" hidden>
       <div class="card" style="padding:12px 14px" id="bfitopts">
         <div class="bgrid" id="bkinopts">
-          <div><div class="sect">Model</div>
-            <label class="chk"><input type="radio" name="b_model" value="11" checked>1:1, global + stepwise</label>
-            <label class="chk inert"><input type="radio" disabled>Two-phase dissociation <i>v2</i></label>
-            <label class="chk inert"><input type="radio" disabled>Bivalent analyte (1:2) <i>v2</i></label></div>
+          <div><div class="sect">What did you measure?</div>
+            <label class="chk"><input type="radio" name="b_con" value="mono" checked>
+              <span>Monovalent &mdash; one site per analyte</span></label>
+            <label class="chk"><input type="radio" name="b_con" value="biv">
+              <span>Bivalent &mdash; two sites per analyte</span></label>
+            <label class="chk"><input type="radio" name="b_con" value="multi">
+              <span>Multivalent &mdash; more than two</span></label>
+            <label class="chk"><input type="radio" name="b_con" value="unknown">
+              <span>Not sure &mdash; describe, do not conclude</span></label>
+            <label class="chk" style="margin-top:7px;padding-top:7px;border-top:1px solid #EEF0F4">
+              <input type="checkbox" id="b_mt"><span>Correct for mass transport</span></label>
+            <div class="small" id="b_conhint" style="margin-top:4px"></div></div>
           <div><div class="sect">Rmax</div>
             <select id="b_rmax"><option value="shared">Shared (loading equal)</option><option value="perSensor">Per sensor (as Octet)</option></select>
             <div class="small" id="b_loadhint" style="margin-top:4px"></div></div>
@@ -2127,7 +2158,7 @@
 const $ = s => document.querySelector(s);
 let SID = null, SAMPLES = [], SEL = 0, BUSY = false, UVFILES = [];
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
-const UI_VERSION = "1.59 (2026-12-22)";
+const UI_VERSION = "1.60 (2026-12-24)";
 const q = (extra={}) => { const p = new URLSearchParams({...(SID?{sid:SID}:{}) , ...(TOKEN?{token:TOKEN}:{}) , ...extra}); const s = p.toString(); return s ? "?"+s : ""; };
 
 function status(txt, busy){ $("#status").innerHTML = busy ? '<span class="spin"></span> '+txt : txt; BUSY = !!busy; sync(); }
@@ -4871,6 +4902,8 @@ function bopts(stage){
     zero: (document.querySelector('input[name="b_zero"]:checked')||{}).value || "assoc",
     align: $("#b_align").checked, reference: $("#b_ref").value, drift: $("#b_drift").value,
     rmax: $("#b_rmax").value, fit_drift: $("#b_fdrift").value,
+    construct: (document.querySelector("input[name=b_con]:checked")||{}).value || "mono",
+    transport: !!($("#b_mt") && $("#b_mt").checked),
     mw_analyte_kda: bnum(bval("#b_mwa")), mw_ligand_kda: bnum(bval("#b_mwl")), sites: bnum(bval("#b_sites")) || 1,
     a0: bval("#b_a0"), a1: bval("#b_a1"), d0: bval("#b_d0"), d1: bval("#b_d1"),
     readout: $("#b_readout").value, window_s: bval("#b_win"), at_s: bval("#b_at"),
@@ -4936,7 +4969,65 @@ $("#bgo").onclick = async () => {
 };
 $("#bdownload").onclick = () => { location.href = "/api/zip" + q({what:"bli"}); };
 ["#braw","#bproc","#bsens","#bfit","#bpub"].forEach(id => $(id).onclick = () => { if($(id).src) zoomOpen($(id).src); });
+// model figures are rendered into the results, so the click is delegated
+$("#bfittables").addEventListener("click", e => {
+  const im = e.target.closest("#bmdlfig, #bmdlfig2");
+  if(im && im.src) zoomOpen(im.src);
+});
+// what the declaration changes, said once, where it is chosen
+const BCONHINT = {
+  mono:"Fitted 1:1. KD is quotable.",
+  biv:"Fitted as bivalent analyte. ka1/kd1 are the first-site event; the second step is surface-density dependent, so it gives no quotable KD.",
+  multi:"Fitted as bivalent \u2014 there is no standard model above two sites, so the rate constants are descriptive only.",
+  unknown:"All models fitted and ranked, but no conclusion drawn. Declaring what you built is what makes the ranking mean something."};
+function bconhint(){
+  const v = (document.querySelector("input[name=b_con]:checked")||{}).value || "mono";
+  const mt = $("#b_mt") && $("#b_mt").checked;
+  $("#b_conhint").textContent = (BCONHINT[v]||"") + (mt ? " Mass transport correction applied on top." : "");
+}
+document.querySelectorAll('input[name=b_con]').forEach(el => el.addEventListener("change", bconhint));
+if($("#b_mt")) $("#b_mt").addEventListener("change", bconhint);
+bconhint();
 
+function bmodels(r){
+  const m = r.models;
+  if(!m) return "";
+  if(!m.ok) return `<div class="mdl"><div class="sect">Model check</div>
+    <div class="kwarnrow">\u26a0 Model comparison did not run: ${esc(m.error||"unknown")}</div></div>`;
+  const rep = m.report || {}, rows = m.rows || [], exp = m.expected;
+  const tbl = rows.map(x => {
+    const isExp = x.model === exp, best = x.daicc === 0;
+    return `<tr class="${isExp?"exp":""}"><td>${best?"<strong>"+esc(x.label)+"</strong>":esc(x.label)}</td>
+      <td class="num">${x.daicc.toFixed(1)}</td><td class="num">${(1000*x.rmse).toFixed(2)}</td>
+      <td class="num">${x.n_par}</td>
+      <td>${best?'<span class="tag best">best</span> ':""}${isExp?'<span class="tag exp">declared</span>':""}</td></tr>`;
+  }).join("");
+  const cls = rep.agrees ? "" : (rep.strength === "weak" ? "weak" : "warn");
+  let h = `<div class="mdl"><div class="sect">Model check \u2014 declared ${esc(rep.construct||"undeclared")}</div>
+    <table class="xres"><thead><tr><th>Model</th><th class="num">\u0394AICc</th><th class="num">RMSE (pm)</th>
+      <th class="num">k</th><th></th></tr></thead><tbody>${tbl}</tbody></table>
+    <div class="verdict ${cls}"><h4>${esc(rep.headline||"")}</h4>`;
+  const rp = m.reported;
+  if(rp) h += `<p>Reported: <strong>${esc(rp.label)}</strong>`
+    + (rp.kd_quotable ? ` \u00b7 K<sub>D</sub> ${bfmtc(rp.KD_nM)}`
+       : ` \u00b7 no quotable K<sub>D</sub> \u2014 avidity models give no thermodynamic constant`) + `</p>`;
+  h += `</div>`;
+  const why = rep.why || [];
+  if(why.length && why[0][0]){
+    h += `<details><summary>${why.length} possible cause${why.length>1?"s":""}, and what would settle ${why.length>1?"them":"it"}</summary><div class="why">`
+      + why.map(w => `<div class="item">&bull; ${esc(w[0])}${w[1]?`<div class="chk2">\u2192 check: ${esc(w[1])}</div>`:""}</div>`).join("")
+      + `</div></details>`;
+  }
+  if(rep.check) h += `<details><summary>How to check this number</summary>
+    <div class="why"><div class="item">${esc(rep.check)}</div></div></details>`;
+  (rep.limits||[]).forEach(l => { h += `<div class="lim"><b>!</b><span>${esc(l)}</span></div>`; });
+  h += `<div class="lim"><b>!</b><span>\u0394AICc is computed on thinned data (${m.n_points} points),
+     because neighbouring samples are not independent. Treat the thresholds as rules of thumb.</span></div>`;
+  if(m.figure) h += `<img class="bimg" id="bmdlfig" style="margin-top:10px;max-width:min(100%,660px)" src="${bfile(m.figure[0])}">`;
+  if(m.figure_best) h += `<div class="small" style="margin-top:6px">Best-fitting model for comparison:</div>
+     <img class="bimg" id="bmdlfig2" style="max-width:min(100%,660px)" src="${bfile(m.figure_best[0])}">`;
+  return h + `</div>`;
+}
 function bwarn(r){ return (r.warnings||[]).map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join(""); }
 function bshow(){
   const r = BRES; if(!r) return;
@@ -4979,7 +5070,7 @@ function bshow(){
       <div><div class="sect">Per curve (stepwise)</div><table class="xres"><thead><tr><th>Conc.</th><th class="num">koff</th><th class="num">τ<sub>off</sub></th><th class="num">kobs</th><th class="num">τ<sub>obs</sub></th><th class="num">kon</th></tr></thead><tbody>`
       + (r.per_curve||[]).map(p => `<tr${p.unreliable?' style="opacity:.5"':""}><td>${bfmtc(p.conc_nM)}</td><td class="num">${bsci(p.koff)}</td><td class="num">${btau(p.koff)}</td>
           <td class="num">${bsci(p.kobs)}</td><td class="num">${btau(p.kobs)}</td><td class="num">${p.unreliable?"too little signal":bsci(p.kon)}</td></tr>`).join("")
-      + `</tbody></table></div></div>` + bcapacity(r.rmax_check) + bhow(r);
+      + `</tbody></table></div></div>` + bcapacity(r.rmax_check) + bmodels(r) + bhow(r);
   } else if(r.mode === "screen"){
     $("#bfit").src = F.screen ? bfile(F.screen[0]) : "";
     tables = `<table class="xres"><thead><tr><th>On tip</th><th>Sensor</th><th class="num">Response (nm)</th><th class="num">koff (s⁻¹)</th><th class="num">τ<sub>off</sub></th><th class="num">t½</th>
